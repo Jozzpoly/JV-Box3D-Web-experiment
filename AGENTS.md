@@ -122,7 +122,7 @@ Routine Git/build/debugging should not be pushed onto the Owner.
 
 Owner Preview should point to an exact source commit and explicit static-layer provenance. Do not mutate accepted static layers to make an unrelated source experiment work.
 
-**Do not create or modify GitHub Actions workflows without explicit Owner approval.** Temporary, research-only and one-off validation workflows still count as new workflow infrastructure. Prefer existing approved validation paths or other available execution surfaces; if none can answer the question, preserve the validation gap rather than silently adding Actions.
+**GitHub Actions: a workflow that only checks is yours to add; one that deploys is not.** On your own branch you may add or change a workflow that runs tests or measurements, uses no secrets, publishes nothing and deploys nothing, when no existing validation path answers the question. A branch is not a sandbox: a workflow there can still reach secrets, publish the version friends play and burn minutes. Anything that deploys, publishes or uses a secret needs the Owner's word. (Changed 21 Dec 2026 with the Owner's consent; he gave full rights to all labs, the JV family first, on 21 Nov.)
 
 Before promoting an accepted work branch to `main`:
 
@@ -160,4 +160,4 @@ For a fresh continuation of normal JV-Web work:
 - Owner evidence is being generalized beyond what was actually tested;
 - a new chat is causing a closed campaign to restart without a product reason;
 - a known unrelated baseline failure is pulling the current slice into another subsystem;
-- a proposed workflow/tooling change would bypass the requirement for explicit Owner approval.
+- a proposed workflow change would deploy, publish or use a secret.
