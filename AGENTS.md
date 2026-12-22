@@ -122,6 +122,8 @@ Routine Git/build/debugging should not be pushed onto the Owner.
 
 Owner Preview should point to an exact source commit and explicit static-layer provenance. Do not mutate accepted static layers to make an unrelated source experiment work.
 
+**The Owner plays versions in Jaskinia, and the name you give one is what he reads there.** Jaskinia lists the builds named in `preview/owner-jaskinia-okno.json` (branch `preview/owner-control`), and its „Zagraj” opens the newest that answers, minutes after the push. The name is what stands in the brackets of the pointer’s commit message: `preview: Jaskinia window experiment at <sha> (<name>), <previous> kept`. Write it in Polish, in words for the hand, up to about 30 characters: what will feel or look different, not what changed in the code. To put a new build beside another, send him one link: `https://jaskinia.jozzpoly.workers.dev/jaskinia/#gra~JV-Box3D-Web-experiment~<sha>+glowna`.
+
 **GitHub Actions: a lasting check is yours to add; a one-off or a deploy is not.** Answer one-off research questions locally: last summer left 149 single-use workflows here. On your own branch you may add or change a standing check when it uses no secrets, asks for no write permission (`contents`, `pages`), deploys nothing and publishes nothing. A branch is not a sandbox: branches here are unprotected, and Pages, the version friends play, is published by a workflow from `preview/owner-control`. Anything that deploys, publishes or uses a secret needs the Owner's word. (Changed 21 Dec 2026 with the Owner's consent; he gave full rights to all labs, the JV family first, on 21 Nov.)
 
 Before promoting an accepted work branch to `main`:
