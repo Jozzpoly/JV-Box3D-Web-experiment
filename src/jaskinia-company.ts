@@ -39,6 +39,8 @@ const FAR_M = 1_000_000;
 const CAR_ROOM_M = 3;
 /** several may come at the same moment and make room to the same side: then the later one goes on */
 const STEPS_ASIDE = 6;
+/** Only a car that has just appeared makes room. Later nobody moves it, whatever they say about when they came. */
+const MAKES_ROOM_MS = 6000;
 const START_SIDES_M = [0, 3.8, -3.8, 7.6, -7.6, 11.4, -11.4, 15.2, -15.2] as const;
 
 export interface CarPose {
@@ -328,6 +330,7 @@ export function createJaskiniaCompany(wallClock: () => number = () => Date.now()
   let since = 0;
   let stepsLeft = 0;
   let steppedFrom = 0;
+  let appearedAt: number | null = null;
   let windowId: string | null = null;
   let kept: CameraLook | null = null;
   let opened = 0;
@@ -352,7 +355,7 @@ export function createJaskiniaCompany(wallClock: () => number = () => Date.now()
     }
     let one = neighbours.get(id);
     if (one === undefined) {
-      if (neighbours.size >= 24) return;
+      if (neighbours.size >= 24 && id.includes(":")) return; // a crowd of strangers must not push his own window out
       one = { id, label: "", here: false, poses: [], seenAt: nowMs, gap: JASKINIA_POSE_EVERY_MS, shown: null };
       neighbours.set(id, one);
     }
@@ -447,6 +450,7 @@ export function createJaskiniaCompany(wallClock: () => number = () => Date.now()
     chosen = null;
     since = wallClock(); // coming down from the camera, he is the one who comes later
     stepsLeft = STEPS_ASIDE;
+    appearedAt = null;
     return look();
   };
   const near = (a: VehicleVisualVector3V1, b: VehicleVisualVector3V1): boolean => Math.hypot(a.x - b.x, a.z - b.z) < CAR_ROOM_M;
@@ -458,6 +462,7 @@ export function createJaskiniaCompany(wallClock: () => number = () => Date.now()
       since = wallClock();
       stepsLeft = STEPS_ASIDE;
       steppedFrom = 0;
+      appearedAt = null;
       windowId = id;
       key = nextKey;
       onGround = false;
@@ -498,6 +503,7 @@ export function createJaskiniaCompany(wallClock: () => number = () => Date.now()
         lastSentAt = Math.min(lastSentAt, nowMs - JASKINIA_POSE_EVERY_MS);
       }
       if (key === null || camera) return leaveGround();
+      appearedAt ??= nowMs;
       const passed = nowMs - lastSentAt;
       if (passed < (listeners.size === 0 ? JASKINIA_POSE_AT_REST_MS : JASKINIA_POSE_EVERY_MS)) return [];
       const bytes = poseBytes(pose.frame);
@@ -540,8 +546,8 @@ export function createJaskiniaCompany(wallClock: () => number = () => Date.now()
     },
     shouldStepAside(nowMs, moved) {
       // once it has said that it goes, it waits for the new start before it looks again
-      if (stepsLeft <= 0 || camera || own === null || steppedFrom === lastGeneration) return false;
-      if (moved) {
+      if (stepsLeft <= 0 || camera || own === null || appearedAt === null || steppedFrom === lastGeneration) return false;
+      if (moved || nowMs - appearedAt > MAKES_ROOM_MS) {
         stepsLeft = 0; // he drives already: nobody takes his car away
         return false;
       }
