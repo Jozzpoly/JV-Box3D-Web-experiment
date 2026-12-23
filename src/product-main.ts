@@ -42,6 +42,7 @@ import { installJvPerformanceObserver } from "./runtime/performance-observer.js"
 import { publishJvStartupPerformance } from "./runtime/startup-performance.js";
 import { installProductControls } from "./product-controls.js";
 import {
+  DEFAULT_JV_PRODUCT_VEHICLE_SETTINGS,
   formatJvMultiplier,
   getJvProductVehicleSettings,
   initializeJvProductVehicleSettings,
@@ -57,12 +58,17 @@ import {
 } from "./product-vehicle-settings.js";
 import { installUtilityDrawer } from "./utility-drawer.js";
 import { installJaskiniaWindow } from "./product-jaskinia.js";
+import { createJaskiniaScene, type JaskiniaSceneValue } from "./jaskinia-scene.js";
+import { loadPinnedNativeFactoryReceipt } from "./config/native-factory-receipt.js";
+import { m6TopologyConfigFromReceipt } from "./vehicle/m6/m6-topology-config.js";
 import { productDriveDirector } from "./app/drive-director.js";
 import {
   getM6LiveOverride,
   M6_LIVE_PARAMETERS,
+  m6LiveDefaults,
   m6LiveParameter,
   setM6LiveParameter,
+  subscribeM6LiveParameters,
 } from "./vehicle/m6/m6-live-parameters.js";
 import { installSpawnLandmarkCapture } from "./spawn-landmark-capture.js";
 
@@ -144,6 +150,41 @@ try {
 // can take longer than that (measured 2026-11-21: installed after it, JV never answered a single hi).
 let productSpeedKmh: () => number = () => 0;
 let productRestart: (() => Promise<void>) | null = null;
+
+// The settings as the house keeps them (jaskinia-scene.ts). In the scene a value lies where a person would look for it:
+// "jv.zawieszenie.tlumienie" under zawieszenie; the brake torque under hamowanie, because "hamulec" is already the
+// multiplier from the tab.
+const sceneGroups = {
+  naped: "Napęd",
+  hamowanie: "Hamowanie",
+  zawieszenie: "Zawieszenie",
+  opony: "Opony",
+  kierownica: "Kierownica",
+  swiat: "Świat",
+} as const;
+async function sceneValues(): Promise<{ values: readonly JaskiniaSceneValue[]; groups: Readonly<Record<string, string>> }> {
+  const built = m6LiveDefaults(m6TopologyConfigFromReceipt(await loadPinnedNativeFactoryReceipt()));
+  return {
+    groups: sceneGroups,
+    values: [
+      {
+        path: ["moc"], label: "Moc", unit: "×", slider: { min: 0, max: 4, step: 0.05 },
+        built: DEFAULT_JV_PRODUCT_VEHICLE_SETTINGS.power, get: () => getJvProductVehicleSettings().power, set: setJvVehiclePowerValue,
+      },
+      {
+        path: ["hamulec"], label: "Hamulec", unit: "×", slider: { min: 0, max: 4, step: 0.05 },
+        built: DEFAULT_JV_PRODUCT_VEHICLE_SETTINGS.brake, get: () => getJvProductVehicleSettings().brake, set: setJvVehicleBrakeValue,
+      },
+      ...M6_LIVE_PARAMETERS.map((p): JaskiniaSceneValue => ({
+        path: p.id.replace(/^jv\./, "").replace(/^hamulec\./, "hamowanie.").split("."),
+        label: p.label, unit: p.unit === "mnożnik" ? "×" : p.unit === "współczynnik" ? "" : p.unit, slider: p.slider, built: built[p.id] ?? 0,
+        get: () => getM6LiveOverride(p.id) ?? built[p.id] ?? 0,
+        set: (value) => setM6LiveParameter(p.id, value).applied,
+      })),
+    ],
+  };
+}
+
 installJaskiniaWindow({
   name: "JV Web",
   version: JV_BUILD_SOURCE_LABEL,
@@ -171,6 +212,15 @@ installJaskiniaWindow({
       if (productRestart !== null) void productRestart();
     },
     recording: (name) => productDriveDirector.recording(name),
+  },
+  scene: createJaskiniaScene("Nastawy auta"),
+}, window, {
+  values: sceneValues,
+  subscribe: (listener) => {
+    const stop = [subscribeJvProductVehicleSettings(listener), subscribeM6LiveParameters(listener)];
+    return () => {
+      for (const unsubscribe of stop) unsubscribe();
+    };
   },
 });
 

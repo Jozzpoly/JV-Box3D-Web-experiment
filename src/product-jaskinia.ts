@@ -20,6 +20,11 @@
 // played {id, ok: true, przebieg: "przebieg/1"} (or ok: false with the reason). record {id} answers
 // recorded {id, ok, program, obciete}: what was driven since the last start, as a program that replays it exactly.
 // Two windows given one program differ only by their knobs (src/input/input-program.ts, src/app/drive-director.ts).
+//
+// The settings as a shared scene (2026-12-23): a host that says it keeps living works (umie: ["praca"]) gets them from
+// src/jaskinia-scene.ts instead of the settings read above; this file only carries the messages. Keys: windows he bound
+// together in Jaskinia hand their keys to one another (type "wejscie"), so two cars with different settings can be driven
+// by one hand. Ctrl+Z in the game takes back the last step of the scene, as in every tool of the house.
 
 import {
   INPUT_PROGRAM_SCHEMA,
@@ -30,6 +35,7 @@ import {
   type ParsedInputProgram,
 } from "./input/input-program.js";
 import type { ProgramOutcome } from "./app/drive-director.js";
+import type { JaskiniaScene, JaskiniaSceneValue } from "./jaskinia-scene.js";
 
 export const JASKINIA_KNOB_POWER = "jv.moc";
 export const JASKINIA_KNOB_BRAKE = "jv.hamulec";
@@ -74,6 +80,19 @@ export interface JaskiniaBridgeDeps {
   readonly format: (value: number) => string;
   /** Optional: a world without it says nothing about programs and refuses play and record with a reason. */
   readonly program?: JaskiniaProgramAccess;
+  /** Optional: the settings as a living work of the house (jaskinia-scene.ts). */
+  readonly scene?: JaskiniaScene;
+  /** The page around this core can hand its keys over and press the keys of a bound window. */
+  readonly keys?: boolean;
+}
+
+/** What the browser wiring needs around the scene: when its values are known, and when the game itself changes one. */
+export interface JaskiniaSceneWiring {
+  readonly values: () => Promise<{
+    readonly values: readonly JaskiniaSceneValue[];
+    readonly groups: Readonly<Record<string, string>>;
+  }>;
+  readonly subscribe: (listener: () => void) => () => void;
 }
 
 export interface JaskiniaOutgoing {
@@ -287,7 +306,9 @@ export function createJaskiniaBridge(deps: JaskiniaBridgeDeps): JaskiniaBridge {
         active = true;
         const contracts: unknown[] = Array.isArray(m["umowy"]) ? (m["umowy"] as unknown[]) : [];
         const generation = m["v"];
-        readsSettings = typeof generation === "number" && generation >= 2 && contracts.includes("okno/2");
+        const keepsWorks = deps.scene !== undefined && Array.isArray(m["umie"]) && (m["umie"] as unknown[]).includes("praca");
+        // one source of truth: where the settings are a scene, they are not read from the Place as well
+        readsSettings = !keepsWorks && typeof generation === "number" && generation >= 2 && contracts.includes("okno/2");
         pendingRead = null;
         pendingWhoAmI = null;
         scope = null;
@@ -301,13 +322,18 @@ export function createJaskiniaBridge(deps: JaskiniaBridgeDeps): JaskiniaBridge {
             wants: ["remark", "rzeczy"],
             // programy: schematy programu, które ten świat gra; gospodarz wysyła play tylko z takim schematem, a świat
             // sterowany kierowcą (JV) i świat autonomiczny mówią każdy swoje (świat mówi sam za siebie, 25 XI 2026)
-            ...(deps.program === undefined ? {} : { umie: ["play", "record"], programy: [INPUT_PROGRAM_SCHEMA] }),
+            ...(deps.program === undefined && deps.keys !== true ? {} : { umie: [...(deps.program === undefined ? [] : ["play", "record"]), ...(deps.keys === true ? ["wejscie"] : [])] }),
+            ...(deps.program === undefined ? {} : { programy: [INPUT_PROGRAM_SCHEMA] }),
           },
           state(),
           ...(readsSettings ? askWhoAmI() : []),
+          ...(keepsWorks && deps.scene !== undefined ? deps.scene.begin() : []),
         ];
       }
       if (!active) return [];
+      if (deps.scene !== undefined && (type.startsWith("praca-") || (type === "result" && String(m["id"]).startsWith("jv-scena-")))) {
+        return deps.scene.receive(m);
+      }
       if (type === "visible") {
         visible = m["visible"] !== false;
         return [];
@@ -359,7 +385,11 @@ export function createJaskiniaBridge(deps: JaskiniaBridgeDeps): JaskiniaBridge {
 }
 
 /** Browser wiring. Returns a function that removes everything it installed. */
-export function installJaskiniaWindow(deps: Omit<JaskiniaBridgeDeps, "fps">, win: Window = window): () => void {
+export function installJaskiniaWindow(
+  deps: Omit<JaskiniaBridgeDeps, "fps" | "keys">,
+  win: Window = window,
+  sceneWiring?: JaskiniaSceneWiring,
+): () => void {
   if (win.parent === win) return () => {};
   let frames = 0;
   let windowStart = 0;
@@ -375,25 +405,86 @@ export function installJaskiniaWindow(deps: Omit<JaskiniaBridgeDeps, "fps">, win
     }
     raf = win.requestAnimationFrame(countFrame);
   };
-  const bridge = createJaskiniaBridge({ ...deps, fps: () => fps });
+  const bridge = createJaskiniaBridge({ ...deps, fps: () => fps, keys: true });
   const send = (messages: JaskiniaOutgoing[]): void => {
     for (const message of messages) win.parent.postMessage({ jaskinia: 1, ...message }, "*");
   };
+  // keys of the windows bound with this one: ours go out while the host asks for them, theirs are pressed here
+  let handsOver = false;
+  const held = new Map<string, KeyboardEventInit>();
+  const press = (kind: "keydown" | "keyup", keys: Record<string, unknown>): void => {
+    const code = String(keys["code"] ?? "");
+    const init: KeyboardEventInit = { code, key: String(keys["key"] ?? ""), shiftKey: keys["shift"] === true, repeat: keys["repeat"] === true, bubbles: true, cancelable: true };
+    if (kind === "keydown") held.set(code, init);
+    else held.delete(code);
+    win.dispatchEvent(new KeyboardEvent(kind, init));
+  };
+  const release = (): void => {
+    for (const init of [...held.values()]) press("keyup", { ...init, shift: false });
+  };
+  const onInput = (message: Record<string, unknown>): void => {
+    if (typeof message["nadaje"] === "boolean") {
+      handsOver = message["nadaje"];
+      if (!handsOver) release();
+    } else if (message["co"] === "keydown" || message["co"] === "keyup") press(message["co"], message);
+    else if (message["co"] === "puszczone") release();
+  };
   const onMessage = (event: MessageEvent): void => {
     if (event.source !== win.parent) return;
+    const data = event.data as unknown;
+    if (typeof data === "object" && data !== null && (data as Record<string, unknown>)["jaskinia"] === 1 && (data as Record<string, unknown>)["type"] === "wejscie") {
+      onInput(data as Record<string, unknown>);
+      return;
+    }
     const wasActive = bridge.isActive();
-    send(bridge.receive(event.data));
+    send(bridge.receive(data));
     if (!wasActive && bridge.isActive()) raf = win.requestAnimationFrame(countFrame);
   };
+  const writing = (target: EventTarget | null): boolean =>
+    target instanceof HTMLElement && (target.matches("input, select, textarea") || target.isContentEditable);
   const onKey = (event: KeyboardEvent): void => {
     if (event.ctrlKey && event.key === ".") send(bridge.flag());
+    if (!event.isTrusted || writing(event.target)) return;
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && event.code === "KeyZ" && deps.scene?.isOpen() === true) {
+      event.preventDefault();
+      send(deps.scene.step(event.shiftKey ? "ponow" : "cofnij"));
+    } else if (handsOver && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      send([{ type: "wejscie", co: "keydown", key: event.key, code: event.code, shift: event.shiftKey, repeat: event.repeat }]);
+    }
+  };
+  // a key that goes up always goes out, whatever is held with it: a car that never hears it drives on by itself
+  const onKeyUp = (event: KeyboardEvent): void => {
+    if (event.isTrusted && handsOver) send([{ type: "wejscie", co: "keyup", key: event.key, code: event.code, shift: event.shiftKey, repeat: false }]);
+  };
+  const onBlur = (): void => {
+    if (handsOver) send([{ type: "wejscie", co: "puszczone" }]);
+  };
+  // his hand is in this window: „Pod ręką” shows these settings now
+  const onPointer = (event: PointerEvent): void => {
+    if (event.isTrusted && deps.scene?.isOpen() === true) send([{ type: "praca", co: "dotyk" }]);
   };
   win.addEventListener("message", onMessage);
   win.addEventListener("keydown", onKey);
+  win.addEventListener("keyup", onKeyUp);
+  win.addEventListener("blur", onBlur);
+  win.addEventListener("pointerdown", onPointer, true);
+  let unsubscribeScene: () => void = () => {};
+  if (deps.scene !== undefined && sceneWiring !== undefined) {
+    const scene = deps.scene;
+    unsubscribeScene = sceneWiring.subscribe(() => send(scene.changedHere()));
+    sceneWiring.values().then(
+      ({ values, groups }) => send(scene.provide(values, groups)),
+      (error: unknown) => console.error(error),
+    );
+  }
   const timer = win.setInterval(() => send(bridge.tick(win.performance.now())), JASKINIA_SIGNALS_EVERY_MS);
   return () => {
     win.removeEventListener("message", onMessage);
     win.removeEventListener("keydown", onKey);
+    win.removeEventListener("keyup", onKeyUp);
+    win.removeEventListener("blur", onBlur);
+    win.removeEventListener("pointerdown", onPointer, true);
+    unsubscribeScene();
     win.clearInterval(timer);
     if (raf !== 0) win.cancelAnimationFrame(raf);
   };
