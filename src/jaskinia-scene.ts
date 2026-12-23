@@ -14,19 +14,30 @@
 
 export const JASKINIA_SCENE_FORMAT = "jv-nastawy/1";
 
-export interface JaskiniaSceneValue {
+interface SceneValueOf<T extends number | string> {
   /** Where the value lies in the scene, e.g. ["zawieszenie", "sztywnosc_hz"]. */
   readonly path: readonly string[];
   readonly label: string;
+  /** The value the car was built with: the panel offers the way back to it. */
+  readonly built: T;
+  /** The value in force now. */
+  readonly get: () => T;
+  /** Takes a value and returns the one in force; null when it was refused. */
+  readonly set: (value: T) => T | null;
+}
+
+/** A quantity with a slider. */
+export interface JaskiniaSceneNumber extends SceneValueOf<number> {
   readonly unit: string;
   readonly slider: Readonly<{ min: number; max: number; step: number }>;
-  /** The value the car was built with: the panel offers the way back to it. */
-  readonly built: number;
-  /** The value the car drives with now. */
-  readonly get: () => number;
-  /** Takes a value and returns the one in force; null when it was refused. */
-  readonly set: (value: number) => number | null;
 }
+
+/** One of a few, e.g. the place where the car starts. */
+export interface JaskiniaSceneChoice extends SceneValueOf<string> {
+  readonly choices: readonly (readonly [value: string, label: string])[];
+}
+
+export type JaskiniaSceneValue = JaskiniaSceneNumber | JaskiniaSceneChoice;
 
 export interface JaskiniaSceneMessage {
   readonly type: string;
@@ -98,8 +109,8 @@ export function createJaskiniaScene(name: string): JaskiniaScene {
   const pending = new Map<string, "open" | "state" | "change" | "step">();
   // What was set here and the scene has not confirmed yet. When the scene moved on in the same moment (an agent, a second
   // window), it is read again and these go on top of it: a click in the game is never lost to somebody else's change.
-  const wishes = new Map<JaskiniaSceneValue, number>();
-  let sent: Map<JaskiniaSceneValue, number> | null = null;
+  const wishes = new Map<JaskiniaSceneValue, number | string>();
+  let sent: Map<JaskiniaSceneValue, number | string> | null = null;
 
   const ask = (kind: "open" | "state" | "change" | "step", co: string, fields: Json): JaskiniaSceneMessage => {
     sequence += 1;
@@ -119,15 +130,17 @@ export function createJaskiniaScene(name: string): JaskiniaScene {
       const group = value.path.length > 1 ? value.path[0] : undefined;
       if (group !== undefined && !(group in (start as Json))) start = { ...(start as Json), [group]: {} };
       start = withValue(start, value.path, value.get(), false);
-      about[value.path.join(".")] = {
-        nazwa: value.label,
-        od: value.slider.min,
-        do: value.slider.max,
-        krok: value.slider.step,
-        poza: true, // he may type any number; the range is only where the slider ends
-        domyslna: value.built,
-        ...(value.unit === "" ? {} : { jedn: value.unit }),
-      };
+      about[value.path.join(".")] = "choices" in value
+        ? { nazwa: value.label, wybor: value.choices, domyslna: value.built }
+        : {
+          nazwa: value.label,
+          od: value.slider.min,
+          do: value.slider.max,
+          krok: value.slider.step,
+          poza: true, // he may type any number; the range is only where the slider ends
+          domyslna: value.built,
+          ...(value.unit === "" ? {} : { jedn: value.unit }),
+        };
     }
     return [ask("open", "otworz", { v: 1, nazwa: name, format: JASKINIA_SCENE_FORMAT, czyta: [JASKINIA_SCENE_FORMAT], poczatek: start, opis: about })];
   };
@@ -153,6 +166,12 @@ export function createJaskiniaScene(name: string): JaskiniaScene {
     return [ask("change", "zmien", { latka: patch, w: version, nazwa: null, ciag: null, samo: false, po: after })];
   };
 
+  /** One value from the scene to the car: null when it is not of its kind or was refused. */
+  const give = (value: JaskiniaSceneValue, wanted: unknown): number | string | null => {
+    if ("choices" in value) return typeof wanted === "string" ? value.set(wanted) : null;
+    return typeof wanted === "number" && Number.isFinite(wanted) ? value.set(wanted) : null;
+  };
+
   /** Everything the scene says goes to the car; what the car could not take comes back to the scene, with the reason said once. */
   const applyScene = (): JaskiniaSceneMessage[] => {
     const corrected: string[] = [];
@@ -161,10 +180,11 @@ export function createJaskiniaScene(name: string): JaskiniaScene {
       for (const value of values) {
         const wanted = at(state, value.path);
         if (wishes.has(value) || wanted === undefined || wanted === value.get()) continue;
-        const applied = typeof wanted === "number" && Number.isFinite(wanted) ? value.set(wanted) : null;
+        const applied = give(value, wanted);
         if (applied === wanted) continue;
         wishes.set(value, value.get());
-        corrected.push(`${value.label}: ${applied === null ? "to nie jest liczba, zostaje" : "solver tego nie zniesie, przyjęte"} ${String(value.get()).replace(".", ",")}`);
+        const why = applied !== null ? "solver tego nie zniesie, przyjęte" : "choices" in value ? "tego tu nie ma, zostaje" : "to nie jest liczba, zostaje";
+        corrected.push(`${value.label}: ${why} ${String(value.get()).replace(".", ",")}`);
       }
     } finally {
       applying = false;

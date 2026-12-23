@@ -58,7 +58,7 @@ import {
 } from "./product-vehicle-settings.js";
 import { installUtilityDrawer } from "./utility-drawer.js";
 import { installJaskiniaWindow } from "./product-jaskinia.js";
-import { createJaskiniaScene, type JaskiniaSceneValue } from "./jaskinia-scene.js";
+import { createJaskiniaScene, type JaskiniaSceneNumber, type JaskiniaSceneValue } from "./jaskinia-scene.js";
 import { loadPinnedNativeFactoryReceipt } from "./config/native-factory-receipt.js";
 import { m6TopologyConfigFromReceipt } from "./vehicle/m6/m6-topology-config.js";
 import { productDriveDirector } from "./app/drive-director.js";
@@ -162,11 +162,40 @@ const sceneGroups = {
   kierownica: "Kierownica",
   swiat: "Świat",
 } as const;
+// The place is a part of the scene too: a link, a friend and the second car of a comparison start where he drives. A
+// change of place loads the page anew, as the buttons in the game always did.
+const scenePlaces = { plac: "map", offroad: "offroad" } as const satisfies Record<string, JvProductSpawnTarget>;
+let scenePlace: keyof typeof scenePlaces = spawnTarget === "offroad" ? "offroad" : "plac";
+let sceneChangedHere: () => void = () => {};
+function goToPlace(place: keyof typeof scenePlaces): void {
+  scenePlace = place;
+  // a moment for the word to the scene to leave the page before the page itself does
+  window.setTimeout(() => window.location.assign(targetUrl(scenePlaces[place])), 200);
+}
+if (window.parent !== window && !scanBackedSpawnTarget) {
+  document.addEventListener("click", (event) => {
+    const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>("a.product-choice") : null;
+    const place = link === null ? undefined : (Object.keys(scenePlaces) as (keyof typeof scenePlaces)[]).find((name) => link.href === targetUrl(scenePlaces[name]));
+    if (place === undefined || place === scenePlace || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    event.preventDefault();
+    goToPlace(place);
+    sceneChangedHere();
+  }, true);
+}
 async function sceneValues(): Promise<{ values: readonly JaskiniaSceneValue[]; groups: Readonly<Record<string, string>> }> {
   const built = m6LiveDefaults(m6TopologyConfigFromReceipt(await loadPinnedNativeFactoryReceipt()));
   return {
     groups: sceneGroups,
     values: [
+      ...(scanBackedSpawnTarget ? [] : [{
+        path: ["miejsce"], label: "Miejsce startu", choices: [["plac", "Plac"], ["offroad", "Offroad"]], built: "plac",
+        get: () => scenePlace,
+        set: (value: string) => {
+          if (value !== "plac" && value !== "offroad") return null;
+          if (value !== scenePlace) goToPlace(value);
+          return value;
+        },
+      } satisfies JaskiniaSceneValue]),
       {
         path: ["moc"], label: "Moc", unit: "×", slider: { min: 0, max: 4, step: 0.05 },
         built: DEFAULT_JV_PRODUCT_VEHICLE_SETTINGS.power, get: () => getJvProductVehicleSettings().power, set: setJvVehiclePowerValue,
@@ -175,7 +204,7 @@ async function sceneValues(): Promise<{ values: readonly JaskiniaSceneValue[]; g
         path: ["hamulec"], label: "Hamulec", unit: "×", slider: { min: 0, max: 4, step: 0.05 },
         built: DEFAULT_JV_PRODUCT_VEHICLE_SETTINGS.brake, get: () => getJvProductVehicleSettings().brake, set: setJvVehicleBrakeValue,
       },
-      ...M6_LIVE_PARAMETERS.map((p): JaskiniaSceneValue => ({
+      ...M6_LIVE_PARAMETERS.map((p): JaskiniaSceneNumber => ({
         path: p.id.replace(/^jv\./, "").replace(/^hamulec\./, "hamowanie.").split("."),
         label: p.label, unit: p.unit === "mnożnik" ? "×" : p.unit === "współczynnik" ? "" : p.unit, slider: p.slider, built: built[p.id] ?? 0,
         get: () => getM6LiveOverride(p.id) ?? built[p.id] ?? 0,
@@ -217,6 +246,7 @@ installJaskiniaWindow({
 }, window, {
   values: sceneValues,
   subscribe: (listener) => {
+    sceneChangedHere = listener;
     const stop = [subscribeJvProductVehicleSettings(listener), subscribeM6LiveParameters(listener)];
     return () => {
       for (const unsubscribe of stop) unsubscribe();

@@ -81,6 +81,13 @@ test("a click at the very moment somebody else moves something is not lost, nor 
   assert.deepEqual([h.c.now.moc, h.c.now.tarcie, h.c.now.grawitacja], [1.25, 0.3, 3]); assert.ok(h.same(), JSON.stringify([h.state, h.c.now]));
 });
 
+test("a place is one of a few: the scene moves the car there, and a place this build does not have is refused with a word", () => {
+  const h = house(), places = []; let here = "plac";
+  h.c.values.push({ path: ["miejsce"], label: "Miejsce startu", built: "plac", choices: [["plac", "Plac"], ["offroad", "Offroad"]], get: () => here, set: (v) => { if (!["plac", "offroad"].includes(v)) return null; if (v !== here) places.push(v); here = v; return v; } });
+  h.start(); assert.deepEqual(h.said[0].opis.miejsce, { nazwa: "Miejsce startu", wybor: [["plac", "Plac"], ["offroad", "Offroad"]], domyslna: "plac" });
+  h.other(["miejsce"], "offroad"); assert.deepEqual(places, ["offroad"]); h.other(["miejsce"], "skan"); assert.equal(here, "offroad"); assert.equal(h.state.miejsce, "offroad"); assert.match(h.events[0], /Miejsce startu: tego tu nie ma/);
+});
+
 test("random sessions: whatever the order of clicks, changes and late answers, the car and the scene end the same", () => {
   let seed = 11; const r = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n; }, places = [["moc", ["moc"]], ["tarcie", ["opony", "tarcie"]], ["grawitacja", ["swiat", "grawitacja"]]];
   for (let k = 0; k < 400; k++) {
