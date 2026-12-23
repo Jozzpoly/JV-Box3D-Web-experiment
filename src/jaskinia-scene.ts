@@ -55,6 +55,8 @@ export interface JaskiniaScene {
   /** Ctrl+Z and Ctrl+Shift+Z pressed in the game: the last step of the scene back, or forward again. */
   readonly step: (which: "cofnij" | "ponow") => JaskiniaSceneMessage[];
   readonly isOpen: () => boolean;
+  /** Under which key the scene is open and how this window looked at it last time; null before that (jaskinia-company.ts). */
+  readonly opened: () => Readonly<{ key: string; view: unknown; windowId: string | null }> | null;
 }
 
 type Json = Record<string, unknown>;
@@ -101,6 +103,8 @@ export function createJaskiniaScene(name: string): JaskiniaScene {
   let groups: Readonly<Record<string, string>> = {};
   let hosted = false;
   let key: string | null = null;
+  let view: unknown = null;
+  let windowId: string | null = null;
   let version = 0;
   let state: unknown = null;
   let sequence = 0;
@@ -197,11 +201,14 @@ export function createJaskiniaScene(name: string): JaskiniaScene {
     key = typeof data["klucz"] === "string" ? data["klucz"] : null;
     version = typeof data["w"] === "number" ? data["w"] : 0;
     state = data["stan"] ?? null;
+    if (data["widok"] !== undefined) view = data["widok"];
+    if (typeof data["okno"] === "string") windowId = data["okno"];
     return key === null ? [] : applyScene();
   };
 
   return {
     isOpen: () => key !== null,
+    opened: () => (key === null ? null : { key, view, windowId }),
     begin() {
       // a reloaded or changed host page: the work is opened anew
       hosted = true;

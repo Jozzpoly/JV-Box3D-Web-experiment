@@ -3,7 +3,8 @@ import type { M6TraceFrame } from "../vehicle/m6/m6-topology-world.js";
 import { JvWorldRenderer } from "./jv-world-renderer.js";
 import { getJvPerformanceExperimentSettings } from "./jv-performance-experiment-settings.js";
 import { getJvProductViewSettings } from "./jv-product-view-settings.js";
-import { M6OwnerVehicleLayer } from "./m6-owner-vehicle-layer.js";
+import type { VehicleVisualFrameV1 } from "../runtime/vehicle-visual-frame.js";
+import { M6OwnerVehicleLayer, type M6VehicleTint } from "./m6-owner-vehicle-layer.js";
 import {
   computeM6ChaseCameraPose,
   createDefaultM6ChaseCameraState,
@@ -363,6 +364,18 @@ function add(a: Vec3, b: Vec3): Vec3 {
   return { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z };
 }
 
+/** The cars of other windows on this ground, and whether the camera is on one of them (jaskinia-company.ts). */
+export interface M6RendererCompany {
+  readonly cars: readonly Readonly<{ frame: VehicleVisualFrameV1; tint?: M6VehicleTint }>[];
+  /** The camera looks at this car; null while it waits for one, and then it holds its last view. */
+  readonly follow: VehicleVisualFrameV1 | null;
+  /** This window is a camera: its own car is not on the ground. */
+  readonly ownHidden: boolean;
+}
+const ALONE: M6RendererCompany = { cars: [], follow: null, ownHidden: false };
+/** From the front and a little aside: a second camera that stood behind the car as well would show the same picture. */
+const SIDE_VIEW = { orbitYaw: 2.45, pitch: 0.2 } as const;
+
 export class M6WorldRenderer {
   readonly #canvas: HTMLCanvasElement;
   readonly #gl: WebGLRenderingContext;
@@ -390,6 +403,9 @@ export class M6WorldRenderer {
     }
   >();
   #cameraReferenceRotation: Rotation = { x: 0, y: 0, z: 0, w: 1 };
+  #company: M6RendererCompany = ALONE;
+  #followed: Readonly<{ position: Vec3; rotation: Rotation }> | null = null;
+  #viewProjection: Mat4 | null = null;
   #origin: Vec3 | null = null;
   #generation = 0;
   #disposed = false;
@@ -469,7 +485,32 @@ export class M6WorldRenderer {
     this.#cameraUsesViewportDefaultDistance = true;
     this.#cameraState = {
       ...createDefaultM6ChaseCameraState(),
+      ...(this.#company.ownHidden ? SIDE_VIEW : {}),
       distance: this.#responsiveCameraDistance(),
+    };
+  }
+
+  /** Who else is on the ground from the next picture on. Becoming a camera, or a driver again, turns the view. */
+  setCompany(company: M6RendererCompany): void {
+    const turned = company.ownHidden !== this.#company.ownHidden;
+    this.#company = company;
+    const chassis = company.follow?.parts[0]?.transform;
+    if (!company.ownHidden) this.#followed = null;
+    else if (chassis !== undefined) this.#followed = chassis;
+    if (turned) this.resetCamera();
+  }
+
+  /** Where a point of the world is on the canvas, in CSS pixels; null when it is behind the camera or nothing was drawn yet. */
+  project(point: Vec3): Readonly<{ x: number; y: number }> | null {
+    const m = this.#viewProjection;
+    if (m === null || this.#disposed) return null;
+    const at = (row: number): number =>
+      m[row]! * point.x + m[row + 4]! * point.y + m[row + 8]! * point.z + m[row + 12]!;
+    const w = at(3);
+    if (w <= 0.01) return null;
+    return {
+      x: (at(0) / w * 0.5 + 0.5) * this.#canvas.clientWidth,
+      y: (0.5 - at(1) / w * 0.5) * this.#canvas.clientHeight,
     };
   }
 
@@ -491,17 +532,19 @@ export class M6WorldRenderer {
       this.#generation = trace.generation;
       this.#origin = { ...trace.chassisPosition };
     }
-    this.#cameraReferenceRotation = trace.chassisRotation;
+    const company = this.#company;
+    const focus = this.#followed ?? { position: trace.chassisPosition, rotation: trace.chassisRotation };
+    this.#cameraReferenceRotation = focus.rotation;
     this.#resize();
     const gl = this.#gl;
     gl.viewport(0, 0, this.#canvas.width, this.#canvas.height);
     gl.clearColor(0.035, 0.043, 0.058, 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
-    const target = trace.chassisPosition;
+    const target = focus.position;
     const camera = computeM6ChaseCameraPose(
-      trace.chassisPosition,
-      trace.chassisRotation,
+      focus.position,
+      focus.rotation,
       this.#cameraState,
     );
     const clipPlanes = resolveM6CameraClipPlanes(
@@ -515,13 +558,14 @@ export class M6WorldRenderer {
     );
     const view = lookAt(camera.eye, camera.target, { x: 0, y: 1, z: 0 });
     const viewProjection = multiply(projection, view);
+    this.#viewProjection = viewProjection;
 
     this.#world?.render(viewProjection);
     gl.useProgram(this.#program);
     if (getJvProductViewSettings().gridVisible) {
       this.#drawGrid(viewProjection, target);
     }
-    if (this.#diagnosticsVisible && this.#origin !== null) {
+    if (this.#diagnosticsVisible && !company.ownHidden && this.#origin !== null) {
       this.#draw(
         this.#box,
         viewProjection,
@@ -535,10 +579,12 @@ export class M6WorldRenderer {
     }
 
     const half = trace.visualGeometry.chassisHalfExtents;
-    const ownerVehicleDrawn = this.#ownerVehicle.render(
+    // a camera has no car of its own here: nothing of it is drawn, neither the model nor what stands in for it
+    const ownerVehicleDrawn = company.ownHidden || this.#ownerVehicle.render(
       trace.visualFrame,
       viewProjection,
     );
+    for (const car of company.cars) this.#ownerVehicle.render(car.frame, viewProjection, car.tint);
     gl.useProgram(this.#program);
 
     if (!ownerVehicleDrawn) {
@@ -573,7 +619,7 @@ export class M6WorldRenderer {
       );
     }
 
-    if (this.#diagnosticsVisible) {
+    if (this.#diagnosticsVisible && !company.ownHidden) {
       this.#draw(
         this.#box,
         viewProjection,
@@ -611,7 +657,7 @@ export class M6WorldRenderer {
       });
     }
 
-    if (this.#diagnosticsVisible) {
+    if (this.#diagnosticsVisible && !company.ownHidden) {
       const rackLeft = add(
         trace.rackPosition,
         rotateVector(trace.rackRotation, {

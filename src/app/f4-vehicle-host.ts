@@ -97,6 +97,9 @@ export interface F4VehicleHostOptions {
   readonly onFatalError?: (error: unknown) => void;
   /** Asked before every physics step which commands the vehicle gets, and told after it (drive-director.ts). */
   readonly driveDirector?: F4DriveDirector;
+  /** While this window only watches another car, its own waits: no physics is counted, and the frame is told instead. */
+  readonly isWaiting?: () => boolean;
+  readonly onWaitingFrame?: () => void;
 }
 
 export interface F4DriveDirector {
@@ -249,6 +252,7 @@ export class F4VehicleHost {
         longitudinal: LongitudinalTimelineSample;
       }> | null = null;
       let physicsStepMs = 0;
+      let stepped = false; // the first step is always taken: without it there is no car to go back to
       let previousPresentationFrameTimeMs: number | null = null;
 
       const browserHost = dependencies.startBrowserHost({
@@ -312,6 +316,8 @@ export class F4VehicleHost {
                 options.onSteeringJoystickStateChange,
             }),
         onStep: (step, steering, longitudinal) => {
+          if (stepped && options.isWaiting?.() === true) return;
+          stepped = true;
           const director = options.driveDirector;
           const live = { steering: steering.command, longitudinal: longitudinal.command };
           const applied = director === undefined ? live : director.commands(live, step.durationMs);
@@ -372,6 +378,7 @@ export class F4VehicleHost {
               renderUiMs: Math.max(0, presentationFinishedAt - traceCapturedAt),
             });
           }
+          if (presentation === null && stepped && options.isWaiting?.() === true) options.onWaitingFrame?.();
           physicsStepMs = 0;
           options.onFrame?.(report);
         },

@@ -41,6 +41,17 @@ h2 { font-size: 1.05rem; line-height: 1.15; }
 .scene-action { min-height: 35px; width: auto; padding: 8px 10px; border: 1px solid rgba(255,255,255,.12); border-radius: 9px; background: rgba(14,18,25,.76); color: #edf2f8; font-size: .68rem; font-weight: 760; backdrop-filter: blur(10px); }
 .scene-action:hover, .scene-action.is-active { background: rgba(56,94,143,.9); border-color: rgba(134,187,255,.45); }
 .scene-action:disabled { opacity: .5; cursor: wait; }
+.scene-action[hidden] { display: none; }
+
+/* the names over the cars of other windows (main.ts, showCompany) */
+.car-names { position: absolute; inset: 0; z-index: 3; overflow: hidden; pointer-events: none; }
+.car-names span { position: absolute; left: 0; top: 0; padding: 3px 8px; border: 1px solid currentColor; border-radius: 999px; background: rgba(8,11,16,.78); font-size: .66rem; line-height: 1.2; font-weight: 760; white-space: nowrap; }
+.car-names span[hidden] { display: none; }
+/* a window that only watches has nothing to steer with: the picture is what it is for */
+.scene-panel[data-camera-only] :is(.mobile-controls, .product-toolbar, .scene-header, .scene-readouts div:nth-child(n + 2)) { display: none; }
+.company-help { display: none; }
+.scene-panel[data-company-here] .company-help { display: inline; }
+@media (min-width: 901px) { .scene-panel[data-company-here] .product-toolbar { max-width: min(760px, calc(100vw - 370px)); } }
 
 .scene-readouts { left: 18px; bottom: 52px; display: flex; flex-wrap: wrap; gap: 7px; pointer-events: none; }
 .scene-readouts div { min-width: 100px; padding: 8px 10px; border: 1px solid rgba(255,255,255,.09); border-radius: 9px; background: rgba(10,13,19,.72); backdrop-filter: blur(10px); }

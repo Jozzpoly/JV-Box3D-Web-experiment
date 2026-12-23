@@ -178,6 +178,20 @@ export function scanSurfaceHeightAt(
   return localY === null ? null : localY + scan.origin.y;
 }
 
+/** The start moved aside, at the same height over the ground there; null where there is no ground to stand on. */
+export function spawnBeside(world: JvWorldData, target: JvProductSpawnTarget, spawn: JvVec3, aside: number): JvVec3 | null {
+  const z = spawn.z + aside;
+  if (target === "map") return { x: spawn.x, y: spawn.y, z };
+  const ground = (atZ: number): number | null =>
+    target === "offroad"
+      ? surfaceHeightAt(world.offroad.positions, world.offroad.indices, spawn.x, atZ)
+      : world.scan === null ? null : scanSurfaceHeightAt(world.scan, spawn.x, atZ);
+  const here = ground(spawn.z);
+  const there = ground(z);
+  // a little higher than usual: the ground may slope under the far wheels
+  return here === null || there === null ? null : { x: spawn.x, y: spawn.y - here + there + 0.25, z };
+}
+
 function requirePositiveClearance(clearanceMeters: number): void {
   if (!Number.isFinite(clearanceMeters) || clearanceMeters <= 0) {
     throw new Error("Scan spawn clearance must be positive and finite.");

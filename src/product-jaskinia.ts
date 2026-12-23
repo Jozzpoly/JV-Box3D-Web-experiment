@@ -25,6 +25,9 @@
 // src/jaskinia-scene.ts instead of the settings read above; this file only carries the messages. Keys: windows he bound
 // together in Jaskinia hand their keys to one another (type "wejscie"), so two cars with different settings can be driven
 // by one hand. Ctrl+Z in the game takes back the last step of the scene, as in every tool of the house.
+//
+// Who else drives here (2026-12-23): on an open scene the windows also tell one another where their cars are
+// (jaskinia-company.ts). A host that knows it may open a second window as a camera: umie: ["kamera"].
 
 import {
   INPUT_PROGRAM_SCHEMA,
@@ -35,6 +38,7 @@ import {
   type ParsedInputProgram,
 } from "./input/input-program.js";
 import type { ProgramOutcome } from "./app/drive-director.js";
+import type { JaskiniaCompany, JaskiniaCompanyMessage } from "./jaskinia-company.js";
 import type { JaskiniaScene, JaskiniaSceneValue } from "./jaskinia-scene.js";
 
 export const JASKINIA_KNOB_POWER = "jv.moc";
@@ -84,6 +88,10 @@ export interface JaskiniaBridgeDeps {
   readonly scene?: JaskiniaScene;
   /** The page around this core can hand its keys over and press the keys of a bound window. */
   readonly keys?: boolean;
+  /** Optional: the cars of the other windows on the same scene (jaskinia-company.ts). */
+  readonly company?: JaskiniaCompany;
+  /** The clock the company is drawn by; without it nobody else is heard. */
+  readonly now?: () => number;
 }
 
 /** What the browser wiring needs around the scene: when its values are known, and when the game itself changes one. */
@@ -93,6 +101,8 @@ export interface JaskiniaSceneWiring {
     readonly groups: Readonly<Record<string, string>>;
   }>;
   readonly subscribe: (listener: () => void) => () => void;
+  /** Hears once how to send what the car says to the other windows. */
+  readonly speak?: (send: (messages: readonly JaskiniaCompanyMessage[]) => void) => void;
 }
 
 export interface JaskiniaOutgoing {
@@ -145,6 +155,17 @@ export function createJaskiniaBridge(deps: JaskiniaBridgeDeps): JaskiniaBridge {
   let lastStateText = "";
   // A program ends later than the message that started it: its answer waits here for the next tick.
   const outbox: JaskiniaOutgoing[] = [];
+  let companyKey: string | null = null;
+  const greeted = new Set<string>();
+  const clock = (): number => deps.now?.() ?? 0;
+  /** The scene has opened, or another one stands in this window now: the others are asked who is here. */
+  const meet = (): JaskiniaOutgoing[] => {
+    const opened = deps.scene?.opened() ?? null;
+    if (deps.company === undefined || deps.now === undefined || opened === null || opened.key === companyKey) return [];
+    companyKey = opened.key;
+    return deps.company.open(opened.key, opened.view, opened.windowId);
+  };
+  const round = (value: number): number => Math.round(value * 100) / 100;
 
   const speed = (): number => Math.round(Math.abs(deps.speedKmh()));
   const stateText = (): string => {
@@ -169,6 +190,15 @@ export function createJaskiniaBridge(deps: JaskiniaBridgeDeps): JaskiniaBridge {
           }),
         ),
         wersja: deps.version,
+        // whose cars this window sees and whose it films: for an agent, and for whoever asks what is on the picture
+        ...(companyKey === null || deps.company === undefined ? {} : {
+          auto: ((at) => (at === null ? null : { x: round(at.x), y: round(at.y), z: round(at.z) }))(deps.company.mine()),
+          kamera: deps.company.isCamera() ? (deps.company.watched(clock())?.label ?? "") : null,
+          obok: deps.company.around(clock()).slice(0, 12).map((car) => {
+            const at = car.frame.parts[0]!.transform.position;
+            return { kto: car.label, km_h: Math.round(car.speedKmh), x: round(at.x), y: round(at.y), z: round(at.z) };
+          }),
+        }),
       },
     };
   };
@@ -312,6 +342,7 @@ export function createJaskiniaBridge(deps: JaskiniaBridgeDeps): JaskiniaBridge {
         pendingRead = null;
         pendingWhoAmI = null;
         scope = null;
+        companyKey = null;
         return [
           // "rzeczy": a generation-2 host sends "changed" only to guests that ask for it; "remark": owner notes (gen 1);
           // umie: what this world can do on the host's request (a host that does not know the field skips it)
@@ -322,7 +353,7 @@ export function createJaskiniaBridge(deps: JaskiniaBridgeDeps): JaskiniaBridge {
             wants: ["remark", "rzeczy"],
             // programy: schematy programu, które ten świat gra; gospodarz wysyła play tylko z takim schematem, a świat
             // sterowany kierowcą (JV) i świat autonomiczny mówią każdy swoje (świat mówi sam za siebie, 25 XI 2026)
-            ...(deps.program === undefined && deps.keys !== true ? {} : { umie: [...(deps.program === undefined ? [] : ["play", "record"]), ...(deps.keys === true ? ["wejscie"] : [])] }),
+            ...(deps.program === undefined && deps.keys !== true ? {} : { umie: [...(deps.program === undefined ? [] : ["play", "record"]), ...(deps.keys === true ? ["wejscie"] : []), ...(deps.company === undefined ? [] : ["kamera"])] }),
             ...(deps.program === undefined ? {} : { programy: [INPUT_PROGRAM_SCHEMA] }),
           },
           state(),
@@ -331,8 +362,13 @@ export function createJaskiniaBridge(deps: JaskiniaBridgeDeps): JaskiniaBridge {
         ];
       }
       if (!active) return [];
+      if (deps.company !== undefined && (type === "praca-obecni" || (type === "result" && String(m["id"]).startsWith("jv-obecni-")))) {
+        deps.company.receive(m, clock());
+        return [];
+      }
       if (deps.scene !== undefined && (type.startsWith("praca-") || (type === "result" && String(m["id"]).startsWith("jv-scena-")))) {
-        return deps.scene.receive(m);
+        const answer = deps.scene.receive(m);
+        return [...answer, ...meet()];
       }
       if (type === "visible") {
         visible = m["visible"] !== false;
@@ -363,6 +399,11 @@ export function createJaskiniaBridge(deps: JaskiniaBridgeDeps): JaskiniaBridge {
       // a program's answer goes out even from a hidden window: the host is waiting for it
       const out: JaskiniaOutgoing[] = outbox.splice(0);
       if (!active || !visible) return out;
+      if (companyKey !== null && deps.company !== undefined) for (const car of deps.company.around(clock())) {
+        if (car.here || greeted.has(car.label) || greeted.size > 40) continue;
+        greeted.add(car.label);
+        out.push({ type: "event", text: `Jedzie tu też: ${car.label}. Auta przenikają się, każde liczy swoją fizykę.`, level: "info" });
+      }
       if (nowMs - lastSignalsAt >= JASKINIA_SIGNALS_EVERY_MS) {
         lastSignalsAt = nowMs;
         // The host shows a signal's name as it comes, under the window: names for a person, not for code (the first
@@ -386,7 +427,7 @@ export function createJaskiniaBridge(deps: JaskiniaBridgeDeps): JaskiniaBridge {
 
 /** Browser wiring. Returns a function that removes everything it installed. */
 export function installJaskiniaWindow(
-  deps: Omit<JaskiniaBridgeDeps, "fps" | "keys">,
+  deps: Omit<JaskiniaBridgeDeps, "fps" | "keys" | "now">,
   win: Window = window,
   sceneWiring?: JaskiniaSceneWiring,
 ): () => void {
@@ -405,15 +446,20 @@ export function installJaskiniaWindow(
     }
     raf = win.requestAnimationFrame(countFrame);
   };
-  const bridge = createJaskiniaBridge({ ...deps, fps: () => fps, keys: true });
-  const send = (messages: JaskiniaOutgoing[]): void => {
+  const bridge = createJaskiniaBridge({ ...deps, fps: () => fps, keys: true, now: () => win.performance.now() });
+  const send = (messages: readonly JaskiniaOutgoing[]): void => {
     for (const message of messages) win.parent.postMessage({ jaskinia: 1, ...message }, "*");
   };
+  sceneWiring?.speak?.(send);
   // keys of the windows bound with this one: ours go out while the host asks for them, theirs are pressed here
   let handsOver = false;
   const held = new Map<string, KeyboardEventInit>();
+  // V chooses whose car this window looks at, so it never goes on; a camera keeps its own C too, or a reset of one view would
+  // turn the other he has just set
+  const viewKey = (code: string): boolean => code === "KeyV" || (code === "KeyC" && deps.company?.isCamera() === true);
   const press = (kind: "keydown" | "keyup", keys: Record<string, unknown>): void => {
     const code = String(keys["code"] ?? "");
+    if (viewKey(code)) return;
     const init: KeyboardEventInit = { code, key: String(keys["key"] ?? ""), shiftKey: keys["shift"] === true, repeat: keys["repeat"] === true, bubbles: true, cancelable: true };
     if (kind === "keydown") held.set(code, init);
     else held.delete(code);
@@ -448,7 +494,7 @@ export function installJaskiniaWindow(
     if ((event.ctrlKey || event.metaKey) && !event.altKey && event.code === "KeyZ" && deps.scene?.isOpen() === true) {
       event.preventDefault();
       send(deps.scene.step(event.shiftKey ? "ponow" : "cofnij"));
-    } else if (handsOver && !event.ctrlKey && !event.metaKey && !event.altKey) {
+    } else if (handsOver && !viewKey(event.code) && !event.ctrlKey && !event.metaKey && !event.altKey) {
       send([{ type: "wejscie", co: "keydown", key: event.key, code: event.code, shift: event.shiftKey, repeat: event.repeat }]);
     }
   };

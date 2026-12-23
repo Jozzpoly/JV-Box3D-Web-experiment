@@ -175,6 +175,9 @@ function createProgram(gl: WebGLRenderingContext): ProgramLocations {
   });
 }
 
+export type M6VehicleTint = readonly [number, number, number];
+const NO_TINT: M6VehicleTint = [1, 1, 1];
+
 export class M6OwnerVehicleLayer {
   readonly #gl: WebGLRenderingContext;
   #resource: VehicleVisualRenderResourceV1 | null = null;
@@ -232,9 +235,11 @@ export class M6OwnerVehicleLayer {
     }
   }
 
+  /** Draws the car once more for every call: the same model, another pose. A tint tells the cars of other people apart. */
   render(
     frame: VehicleVisualFrameV1,
     viewProjection: VehicleVisualMatrixV1,
+    tint: M6VehicleTint = NO_TINT,
   ): boolean {
     const resource = this.#resource;
     const locations = this.#locations;
@@ -245,7 +250,7 @@ export class M6OwnerVehicleLayer {
     this.#gl.useProgram(locations.program);
     try {
       for (const command of commands) {
-        this.#drawCommand(resource, locations, command, viewProjection);
+        this.#drawCommand(resource, locations, command, viewProjection, tint);
       }
     } finally {
       this.#gl.disable(this.#gl.CULL_FACE);
@@ -276,6 +281,7 @@ export class M6OwnerVehicleLayer {
     locations: ProgramLocations,
     command: RigidMeshDrawCommandV1,
     viewProjection: VehicleVisualMatrixV1,
+    tint: M6VehicleTint,
   ): void {
     const cpuMesh = resource.runtime.cpuAsset.meshes[command.meshIndex];
     const gpuMesh = resource.gpuAsset.meshes[command.meshIndex];
@@ -301,9 +307,9 @@ export class M6OwnerVehicleLayer {
       const factor = material?.baseColorFactor ?? [1, 1, 1, 1];
       this.#gl.uniform4f(
         locations.baseColorFactor,
-        factor[0],
-        factor[1],
-        factor[2],
+        factor[0] * tint[0],
+        factor[1] * tint[1],
+        factor[2] * tint[2],
         factor[3],
       );
       this.#gl.uniform1f(

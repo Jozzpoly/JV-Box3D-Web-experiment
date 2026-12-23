@@ -21,6 +21,7 @@ import { applyProductSpawnToScene } from "./scene/product-scene-package.js";
 import {
   parseCustomScanSpawn,
   parseProductSpawnTarget,
+  spawnBeside,
   type JvProductSpawnTarget,
 } from "./scene/product-spawn.js";
 import {
@@ -58,6 +59,7 @@ import {
 } from "./product-vehicle-settings.js";
 import { installUtilityDrawer } from "./utility-drawer.js";
 import { installJaskiniaWindow } from "./product-jaskinia.js";
+import { createJaskiniaCompany, type JaskiniaCompanyMessage } from "./jaskinia-company.js";
 import { createJaskiniaScene, type JaskiniaSceneNumber, type JaskiniaSceneValue } from "./jaskinia-scene.js";
 import { loadPinnedNativeFactoryReceipt } from "./config/native-factory-receipt.js";
 import { m6TopologyConfigFromReceipt } from "./vehicle/m6/m6-topology-config.js";
@@ -214,6 +216,10 @@ async function sceneValues(): Promise<{ values: readonly JaskiniaSceneValue[]; g
   };
 }
 
+// The cars of the other windows on the same settings, and the camera that can be put on one of them.
+const company = createJaskiniaCompany();
+let tellOthers: (messages: readonly JaskiniaCompanyMessage[]) => void = () => {};
+
 installJaskiniaWindow({
   name: "JV Web",
   version: JV_BUILD_SOURCE_LABEL,
@@ -236,6 +242,10 @@ installJaskiniaWindow({
   // input programs from the host: the vehicle goes back to its start and drives the program (drive-director.ts)
   program: {
     play: (program, done) => {
+      if (company.isCamera()) {
+        done({ ok: false, error: "to okno jest kamerą: program jedzie w oknie z autem" });
+        return;
+      }
       productDriveDirector.arm(program, done);
       // before the runtime has loaded, its first start picks the armed program up by itself
       if (productRestart !== null) void productRestart();
@@ -243,8 +253,12 @@ installJaskiniaWindow({
     recording: (name) => productDriveDirector.recording(name),
   },
   scene: createJaskiniaScene("Nastawy auta"),
+  company,
 }, window, {
   values: sceneValues,
+  speak: (send) => {
+    tellOthers = send;
+  },
   subscribe: (listener) => {
     sceneChangedHere = listener;
     const stop = [subscribeJvProductVehicleSettings(listener), subscribeM6LiveParameters(listener)];
@@ -268,6 +282,28 @@ if (spawnTarget !== "map") {
 const productRuntime = await import("./main.js");
 productSpeedKmh = productRuntime.getProductForwardSpeedKmh;
 productRestart = productRuntime.restartProductHost;
+productRuntime.setProductCompany({
+  present: (trace, nowMs) => {
+    tellOthers(company.drive({
+      place: spawnTarget,
+      generation: trace.generation,
+      timeMs: trace.stepIndex * 1000 / 60,
+      speedKmh: trace.drive.forwardSpeedMetersPerSecond * 3.6,
+      frame: trace.visualFrame,
+    }, nowMs));
+  },
+  around: company.around,
+  watched: company.watched,
+  isCamera: company.isCamera,
+  next: (nowMs) => tellOthers(company.watchNext(nowMs)),
+  start: async (spawn) => {
+    // a program is driven to be compared with others: it always starts from the very same point
+    if (productDriveDirector.armed) return spawn;
+    const aside = company.aside(spawn, performance.now());
+    return aside === 0 ? spawn : spawnBeside(await loadProductWorld(), spawnTarget, spawn, aside) ?? spawn;
+  },
+  shouldStepAside: (nowMs, moved) => !productDriveDirector.playing && company.shouldStepAside(nowMs, moved),
+});
 
 // The scan world is large; say what the wait is for while it loads.
 const sceneLoading = document.querySelector<HTMLElement>("[data-scene-loading]");

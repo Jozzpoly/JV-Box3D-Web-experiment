@@ -19,6 +19,7 @@ import {
   formatBrowserRuntimeReport,
   inspectCurrentBrowserRuntime,
 } from "./runtime/browser-runtime-report.js";
+import type { VehicleVisualFrameV1 } from "./runtime/vehicle-visual-frame.js";
 import {
   assertLegacyM6SceneSupport,
   loadScenePackageV1,
@@ -43,6 +44,7 @@ app.innerHTML = `
   <main class="product-shell">
     <section class="scene-panel" aria-label="Jozz Vehicle — sandbox jazdy">
       <canvas data-scene tabindex="-1" aria-label="Widok 3D pojazdu"></canvas>
+      <div class="car-names" data-car-names aria-hidden="true"></div>
       <div class="scene-loading" data-scene-loading role="status" aria-live="polite"><span class="scene-loading-spinner" aria-hidden="true"></span><span data-scene-loading-text>Ładowanie fizyki…</span></div>
 
       <header class="scene-header">
@@ -57,6 +59,7 @@ app.innerHTML = `
 
       <div class="scene-actions" aria-label="Drive actions">
         <button type="button" class="scene-action" data-camera-reset title="Wyśrodkuj kamerę (C)">C · Kamera</button>
+        <button type="button" class="scene-action" data-company hidden title="Na czyje auto patrzy kamera (V)">V · Moje auto</button>
         <button type="button" class="scene-action" data-restart title="Postaw pojazd od nowa (R)">R · Reset</button>
         <button type="button" class="scene-action" data-debug-toggle aria-expanded="false">Debug</button>
       </div>
@@ -71,7 +74,7 @@ app.innerHTML = `
       </div>
 
       <p class="scene-help">
-        <kbd>W/S</kbd> gaz / wstecz · <kbd>A/D</kbd> skręt · <kbd>Space</kbd> hamulec · <kbd>R</kbd> reset · <kbd>C</kbd> kamera · przeciągnij: orbit · kółko: zoom
+        <kbd>W/S</kbd> gaz / wstecz · <kbd>A/D</kbd> skręt · <kbd>Space</kbd> hamulec · <kbd>R</kbd> reset · <kbd>C</kbd> kamera · <span class="company-help"><kbd>V</kbd> czyje auto · </span>przeciągnij: orbit · kółko: zoom
       </p>
 
       <div class="mobile-controls" aria-label="Touch vehicle controls">
@@ -242,6 +245,8 @@ const droppedElement = requireElement<HTMLElement>("[data-dropped]");
 const validationElement = requireElement<HTMLElement>("[data-validation]");
 const restartButton = requireElement<HTMLButtonElement>("[data-restart]");
 const cameraResetButton = requireElement<HTMLButtonElement>("[data-camera-reset]");
+const companyButton = requireElement<HTMLButtonElement>("[data-company]");
+const carNames = requireElement<HTMLElement>("[data-car-names]");
 const debugToggleButton = requireElement<HTMLButtonElement>("[data-debug-toggle]");
 const debugPanel = requireElement<HTMLElement>("[data-debug-panel]");
 const steeringJoystick = requireElement<HTMLElement>("[data-steering-joystick]");
@@ -466,9 +471,82 @@ function synchronizePhysicalSteering(trace: M6TraceFrame): void {
   }
 }
 
-function renderTrace(trace: M6TraceFrame): void {
+/** A car of another window on this ground, as jaskinia-company.ts gives it. */
+export interface ProductNeighbour {
+  readonly id: string;
+  readonly label: string;
+  readonly here: boolean;
+  readonly speedKmh: number;
+  readonly frame: VehicleVisualFrameV1;
+}
+
+export interface ProductCompany {
+  /** The car as it stands now, for the other windows. */
+  readonly present: (trace: M6TraceFrame, nowMs: number) => void;
+  readonly around: (nowMs: number) => readonly ProductNeighbour[];
+  readonly watched: (nowMs: number) => ProductNeighbour | null;
+  readonly isCamera: () => boolean;
+  readonly next: (nowMs: number) => void;
+  /** Where to start so as not to stand inside another car. */
+  readonly start: (spawn: Readonly<{ x: number; y: number; z: number }>) => Promise<Readonly<{ x: number; y: number; z: number }>>;
+  readonly shouldStepAside: (nowMs: number, moved: boolean) => boolean;
+}
+
+let company: ProductCompany | null = null;
+let lastTrace: M6TraceFrame | null = null;
+
+/** Who else drives here (product-main.ts). Without it, as opened directly, there is nobody and nothing of this shows. */
+export function setProductCompany(next: ProductCompany): void {
+  company = next;
+}
+
+// multiplied into the textures of the car: light enough to see the dirt, strong enough to know whose car it is
+const CAR_TINTS: readonly (readonly [number, number, number])[] = [
+  [1.35, 0.62, 0.5], [0.55, 0.85, 1.45], [0.65, 1.3, 0.6], [1.4, 1.1, 0.4], [1.05, 0.6, 1.4], [0.5, 1.25, 1.2],
+];
+function carTint(id: string): readonly [number, number, number] {
+  let sum = 0;
+  for (const character of id) sum = (sum * 31 + character.charCodeAt(0)) >>> 0;
+  return CAR_TINTS[sum % CAR_TINTS.length]!;
+}
+
+/** The names stand over the cars and move with them; the button says whose car the camera is on. */
+function showCompany(cars: readonly ProductNeighbour[], watched: ProductNeighbour | null, camera: boolean): void {
+  companyButton.hidden = !camera && cars.length === 0;
+  const text = camera ? `V · ${watched?.label ?? "nikogo tu nie ma"}` : "V · Moje auto";
+  if (companyButton.textContent !== text) companyButton.textContent = text;
+  companyButton.setAttribute("aria-pressed", String(camera));
+  companyButton.classList.toggle("is-active", camera);
+  carNames.parentElement?.toggleAttribute("data-camera-only", camera);
+  carNames.parentElement?.toggleAttribute("data-company-here", !companyButton.hidden);
+  const named = cars.filter((car) => car.id !== watched?.id);
+  while (carNames.children.length > named.length) carNames.lastElementChild?.remove();
+  named.forEach((car, index) => {
+    const label = (carNames.children[index] ?? carNames.appendChild(document.createElement("span"))) as HTMLElement;
+    if (label.textContent !== car.label) label.textContent = car.label;
+    const [red, green, blue] = carTint(car.id);
+    label.style.color = `rgb(${[red, green, blue].map((part) => String(Math.min(255, Math.round(part * 175)))).join(" ")})`;
+    const over = car.frame.parts[0]!.transform.position;
+    const at = renderer?.project({ x: over.x, y: over.y + 1.25, z: over.z }) ?? null;
+    label.hidden = at === null;
+    if (at !== null) label.style.transform = `translate(${at.x.toFixed(1)}px, ${at.y.toFixed(1)}px) translate(-50%, -100%)`;
+  });
+}
+
+function drawScene(trace: M6TraceFrame): ProductNeighbour | null {
+  const now = performance.now();
+  company?.present(trace, now);
+  const camera = company?.isCamera() === true;
+  const cars = company?.around(now) ?? [];
+  const watched = company?.watched(now) ?? null;
   if (renderer !== null) {
     try {
+      renderer.setCompany({
+        // the car he films from the window beside is his own: it keeps its own colours
+        cars: cars.map((car) => (car.here && car.id === watched?.id ? { frame: car.frame } : { frame: car.frame, tint: carTint(car.id) })),
+        follow: watched?.frame ?? null,
+        ownHidden: camera,
+      });
       renderer.render(trace);
     } catch (error: unknown) {
       renderer.dispose();
@@ -476,10 +554,33 @@ function renderTrace(trace: M6TraceFrame): void {
       console.error(error);
     }
   }
+  showCompany(cars, watched, camera);
+  return watched;
+}
+
+/** This window only watches: its own physics waits, and every picture shows the car it is on. */
+function renderWatched(): void {
+  if (lastTrace === null) return;
+  const watched = drawScene(lastTrace);
+  setSceneState(renderer === null ? "Grafika niedostępna" : null);
+  productForwardSpeedKmh = watched?.speedKmh ?? 0;
+  sceneSpeedElement.textContent = `${Math.round(Math.abs(productForwardSpeedKmh))} km/h`;
+  sceneDriveElement.textContent = "kamera";
+  sceneCommandElement.textContent = "—";
+}
+
+function renderTrace(trace: M6TraceFrame): void {
+  lastTrace = trace;
+  drawScene(trace);
 
   synchronizePhysicalSteering(trace);
 
   const displacement = chassisDisplacement(trace);
+  // his car has just appeared inside another one: it starts again beside it
+  if (company?.shouldStepAside(performance.now(), displacement > 0.4) === true) {
+    void startHost();
+    return;
+  }
   const drive = trace.drive;
   const command = formatCommand(trace.command);
   const driveText = formatDrive(trace);
@@ -606,6 +707,10 @@ async function startHost(): Promise<void> {
       return;
     }
     const [spawnX, spawnY, spawnZ] = scene.spawn.position;
+    const start = await (company?.start({ x: spawnX, y: spawnY, z: spawnZ }) ?? Promise.resolve({ x: spawnX, y: spawnY, z: spawnZ }));
+    if (generation !== startupGeneration) {
+      return;
+    }
     scenePackageElement.textContent =
       `${scene.id} · ${scene.units} · ${scene.collision.kind}`;
 
@@ -638,12 +743,14 @@ async function startHost(): Promise<void> {
         mobileDrivingUi.setSteering(generation, value, active);
       },
       generation,
-      spawn: { x: spawnX, y: spawnY, z: spawnZ },
+      spawn: start,
       rateProfileId,
       driveDirector: productDriveDirector,
       onVehicleStep: (_step, _steering, _longitudinal, trace) => {
         renderTrace(trace);
       },
+      isWaiting: () => company?.isCamera() === true,
+      onWaitingFrame: renderWatched,
       onFrame: (report) => {
         droppedTotalMs += report.droppedTimeMs;
         if (debugPanel.hasAttribute("data-open")) {
@@ -725,6 +832,11 @@ cameraResetButton.addEventListener("click", () => {
   renderer?.resetCamera();
 });
 
+companyButton.addEventListener("click", () => {
+  company?.next(performance.now());
+  companyButton.blur(); // the next key belongs to the car, not to the button
+});
+
 debugToggleButton.addEventListener("click", () => {
   setDebugPanelOpen(!debugPanel.hasAttribute("data-open"));
 });
@@ -738,9 +850,15 @@ window.addEventListener("keydown", (event) => {
     renderer?.resetCamera();
     return;
   }
+  if (event.code === "KeyV" && !companyButton.hidden) {
+    event.preventDefault();
+    company?.next(performance.now());
+    return;
+  }
   if (event.code === "KeyR") {
     event.preventDefault();
-    void startHost();
+    // in a camera window R belongs to the car it films: the key goes on to that window, and nothing starts here
+    if (company?.isCamera() !== true) void startHost();
     return;
   }
   if (event.code === "Escape" && debugPanel.hasAttribute("data-open")) {
