@@ -365,6 +365,21 @@ export function getProductForwardSpeedKmh(): number {
   return productForwardSpeedKmh;
 }
 
+/** The page around this one laid its panel over the right side of the picture: the car and the buttons come out from under it. */
+let coveredRight = 0;
+export function setProductCoveredRight(pixels: number): void {
+  coveredRight = pixels;
+  renderer?.setCoveredRight(pixels);
+  const panel = document.querySelector<HTMLElement>(".scene-panel");
+  if (panel === null) return;
+  if (pixels > 0) panel.setAttribute("data-covered", window.innerWidth - pixels < 900 ? "most" : "some");
+  else panel.removeAttribute("data-covered");
+  panel.style.setProperty("--covered-right", `${String(Math.round(pixels))}px`);
+}
+window.addEventListener("resize", () => {
+  if (coveredRight > 0) setProductCoveredRight(coveredRight);
+});
+
 /** Puts the vehicle at its start again in a fresh world, like R; an armed input program begins with it. */
 export function restartProductHost(): Promise<void> {
   return startHost();

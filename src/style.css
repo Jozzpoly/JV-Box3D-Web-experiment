@@ -183,3 +183,11 @@ summary { padding: 12px 0; cursor: pointer; color: #c7d0dc; font-size: .74rem; f
 .scene-loading-spinner { width: 34px; height: 34px; border-radius: 50%; border: 3px solid rgba(162,222,176,.22); border-top-color: #a2deb0; animation: scene-loading-spin .9s linear infinite; }
 @keyframes scene-loading-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .scene-loading-spinner { animation-duration: 3s; } }
+/* The host's own panel lies over the right side of this window (jaskinia: zakryte): what stands there comes in front of it. */
+.scene-panel[data-covered] .scene-actions { right: calc(18px + var(--covered-right, 0px)); }
+.scene-panel[data-covered] .product-toolbar { right: auto; max-width: min(760px, calc(100vw - 390px - var(--covered-right, 0px))); }
+/* Where little is left beside it, the menu gives the picture back to the car: the panel holds the same settings. */
+.scene-panel[data-covered="most"] :is(.product-toolbar, .scene-header) { display: none; }
+.scene-panel[data-covered="most"] .scene-actions { top: 16px; bottom: auto; }
+/* A wheel and pedals are for fingers: a narrow window under a mouse keeps its keys and its whole picture. */
+@media (hover: hover) and (pointer: fine) { .scene-panel .mobile-controls { display: none; } }

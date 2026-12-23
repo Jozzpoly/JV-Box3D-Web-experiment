@@ -192,13 +192,15 @@ function perspective(
   aspect: number,
   near: number,
   far: number,
+  coveredRight = 0,
 ): Mat4 {
   const f = 1 / Math.tan(fovY / 2);
   const range = 1 / (near - far);
   return new Float32Array([
     f / aspect,0,0,0,
     0,f,0,0,
-    0,0,(near + far) * range,-1,
+    // a share of the picture lies under the host's panel on the right: the middle moves to the middle of what is seen
+    coveredRight,0,(near + far) * range,-1,
     0,0,2 * near * far * range,0,
   ]);
 }
@@ -496,6 +498,13 @@ export class M6WorldRenderer {
     };
   }
 
+  #coveredRight = 0;
+
+  /** How many pixels on the right lie under the panel of the page around this one. */
+  setCoveredRight(pixels: number): void {
+    this.#coveredRight = pixels;
+  }
+
   /** Who else is on the ground from the next picture on. Becoming a camera, or a driver again, turns the view. */
   setCompany(company: M6RendererCompany): void {
     const turned = company.ownHidden !== this.#company.ownHidden;
@@ -583,6 +592,7 @@ export class M6WorldRenderer {
       this.#canvas.width / this.#canvas.height,
       clipPlanes.near,
       clipPlanes.far,
+      Math.min(0.8, this.#coveredRight / Math.max(1, this.#canvas.clientWidth)),
     );
     const view = lookAt(camera.eye, camera.target, { x: 0, y: 1, z: 0 });
     const viewProjection = multiply(projection, view);

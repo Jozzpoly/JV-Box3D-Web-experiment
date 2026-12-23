@@ -75,6 +75,15 @@ test("a click in the game is a step of the scene, and what the scene sets is not
   const ile = h.said.length; h.other(["moc"], 1); h.hear(h.scene.changedHere()); assert.equal(h.said.length, ile, "no echo"); assert.ok(h.same());
 });
 
+test("Ctrl+Z in the car goes to the house as the key it was, so the later of a window and a step goes back", () => {
+  const h = house(); h.start(); const [m] = h.scene.step("cofnij"); assert.deepEqual([m.type, m.co, m.klawisz], ["praca", "cofnij", true]);
+});
+
+test("the host says how much of the picture lies under its panel; nonsense counts as nothing", () => {
+  const seen = [], bridge = createJaskiniaBridge({ name: "JV Web", version: "x", location: () => "Plac", speedKmh: () => 0, fps: () => 60, vehicle: { get: () => ({ power: 1, brake: 1 }), setPower: (v) => v, setBrake: (v) => v }, knobs: { names: [], label: (n) => n, current: () => undefined, set: () => ({ applied: null, clamped: false, reason: null }) }, format: String, covered: (right) => seen.push(right) });
+  bridge.receive({ jaskinia: 1, type: "hi", v: 1 }); for (const prawo of [300, 0, -5, "x", 1e9]) assert.deepEqual(bridge.receive({ jaskinia: 1, type: "zakryte", prawo }), []); assert.deepEqual(seen, [300, 0, 0, 0, 4000]);
+});
+
 test("a click at the very moment somebody else moves something is not lost, nor is the other's change", () => {
   const h = house({ later: true }); h.start(); h.flush(); h.click("moc", 2); // on its way
   h.other(["opony", "tarcie"], 0.3); h.click("moc", 1.25); h.click("grawitacja", 3); h.flush();

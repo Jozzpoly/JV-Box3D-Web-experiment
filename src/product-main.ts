@@ -219,6 +219,9 @@ async function sceneValues(): Promise<{ values: readonly JaskiniaSceneValue[]; g
 // The cars of the other windows on the same settings, and the camera that can be put on one of them.
 const company = createJaskiniaCompany();
 let tellOthers: (messages: readonly JaskiniaCompanyMessage[]) => void = () => {};
+// how much of this window lies under the host's panel; it may be said before the runtime has loaded
+let coveredRight = 0;
+let productCovered: ((right: number) => void) | null = null;
 
 installJaskiniaWindow({
   name: "JV Web",
@@ -252,6 +255,10 @@ installJaskiniaWindow({
     },
     recording: (name) => productDriveDirector.recording(name),
   },
+  covered: (right) => {
+    coveredRight = right;
+    productCovered?.(right);
+  },
   scene: createJaskiniaScene("Nastawy auta"),
   company,
 }, window, {
@@ -281,6 +288,8 @@ if (spawnTarget !== "map") {
 
 const productRuntime = await import("./main.js");
 productSpeedKmh = productRuntime.getProductForwardSpeedKmh;
+productCovered = productRuntime.setProductCoveredRight;
+productCovered(coveredRight);
 productRestart = productRuntime.restartProductHost;
 let lookGivenFor = 0;
 productRuntime.setProductCompany({

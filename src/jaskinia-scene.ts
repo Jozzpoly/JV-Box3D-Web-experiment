@@ -225,7 +225,7 @@ export function createJaskiniaScene(name: string): JaskiniaScene {
       return open();
     },
     step(which) {
-      return key === null ? [] : [ask("step", which, {})];
+      return key === null ? [] : [ask("step", which, { klawisz: true })];
     },
     changedHere() {
       if (applying || key === null) return [];
