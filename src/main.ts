@@ -46,6 +46,7 @@ app.innerHTML = `
     <section class="scene-panel" aria-label="Jozz Vehicle — sandbox jazdy">
       <canvas data-scene tabindex="-1" aria-label="Widok 3D pojazdu"></canvas>
       <div class="car-names" data-car-names aria-hidden="true"></div>
+      <button type="button" class="car-alone" data-car-alone hidden>Nie ma tu teraz żadnego auta. <b>Weź swoje</b></button>
       <div class="scene-loading" data-scene-loading role="status" aria-live="polite"><span class="scene-loading-spinner" aria-hidden="true"></span><span data-scene-loading-text>Ładowanie fizyki…</span></div>
 
       <header class="scene-header">
@@ -248,6 +249,7 @@ const restartButton = requireElement<HTMLButtonElement>("[data-restart]");
 const cameraResetButton = requireElement<HTMLButtonElement>("[data-camera-reset]");
 const companyButton = requireElement<HTMLButtonElement>("[data-company]");
 const carNames = requireElement<HTMLElement>("[data-car-names]");
+const carAlone = requireElement<HTMLButtonElement>("[data-car-alone]");
 const debugToggleButton = requireElement<HTMLButtonElement>("[data-debug-toggle]");
 const debugPanel = requireElement<HTMLElement>("[data-debug-panel]");
 const steeringJoystick = requireElement<HTMLElement>("[data-steering-joystick]");
@@ -516,10 +518,17 @@ function carTint(id: string): readonly [number, number, number] {
   return CAR_TINTS[sum % CAR_TINTS.length]!;
 }
 
+// a camera whose car has gone (its window closed, its place changed) waits this long for it before it offers his own
+const ALONE_AFTER_MS = 4000;
+let aloneSince: number | null = null;
+const DRIVING_KEYS = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowLeft", "ArrowDown", "ArrowRight", "Space", "KeyR"]);
+
 /** The names stand over the cars and move with them; the button says whose car the camera is on. */
 function showCompany(cars: readonly ProductNeighbour[], watched: ProductNeighbour | null, camera: boolean): void {
   companyButton.hidden = !camera && cars.length === 0;
-  const text = camera ? `V · ${watched?.label ?? "nikogo tu nie ma"}` : "V · Moje auto";
+  const text = camera ? `V · ${watched?.label ?? "weź swoje auto"}` : "V · Moje auto";
+  aloneSince = camera && watched === null ? aloneSince ?? performance.now() : null;
+  carAlone.hidden = aloneSince === null || performance.now() - aloneSince < ALONE_AFTER_MS;
   if (companyButton.textContent !== text) companyButton.textContent = text;
   companyButton.setAttribute("aria-pressed", String(camera));
   companyButton.classList.toggle("is-active", camera);
@@ -847,6 +856,10 @@ cameraResetButton.addEventListener("click", () => {
   renderer?.resetCamera();
 });
 
+carAlone.addEventListener("click", () => {
+  company?.next(performance.now());
+  carAlone.blur();
+});
 companyButton.addEventListener("click", () => {
   company?.next(performance.now());
   companyButton.blur(); // the next key belongs to the car, not to the button
@@ -866,6 +879,12 @@ window.addEventListener("keydown", (event) => {
     return;
   }
   if (event.code === "KeyV" && !companyButton.hidden) {
+    event.preventDefault();
+    company?.next(performance.now());
+    return;
+  }
+  // nobody is left to film: the first driving key of his own hand takes his own car, and drives it at once
+  if (event.isTrusted && !carAlone.hidden && DRIVING_KEYS.has(event.code)) {
     event.preventDefault();
     company?.next(performance.now());
     return;

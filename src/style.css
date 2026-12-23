@@ -47,6 +47,9 @@ h2 { font-size: 1.05rem; line-height: 1.15; }
 .car-names { position: absolute; inset: 0; z-index: 3; overflow: hidden; pointer-events: none; }
 .car-names span { position: absolute; left: 0; top: 0; padding: 3px 8px; border: 1px solid currentColor; border-radius: 999px; background: rgba(8,11,16,.78); font-size: .66rem; line-height: 1.2; font-weight: 760; white-space: nowrap; }
 .car-names span[hidden] { display: none; }
+.car-alone { position: absolute; left: 50%; top: 46%; z-index: 5; transform: translate(-50%, -50%); min-height: 44px; max-width: calc(100vw - 32px); padding: 10px 16px; border: 1px solid rgba(120,160,220,.45); border-radius: 12px; background: rgba(12,17,25,.9); color: #dfe7f2; font: inherit; font-size: .8rem; line-height: 1.35; cursor: pointer; pointer-events: auto; }
+.car-alone b { color: #fff; text-decoration: underline; text-underline-offset: 3px; }
+.car-alone[hidden] { display: none; }
 /* a window that only watches has nothing to steer with: the picture is what it is for */
 .scene-panel[data-camera-only] :is(.mobile-controls, .product-toolbar, .scene-header, .scene-readouts div:nth-child(n + 2)) { display: none; }
 .company-help { display: none; }
