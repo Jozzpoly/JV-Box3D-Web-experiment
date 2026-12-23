@@ -282,6 +282,7 @@ if (spawnTarget !== "map") {
 const productRuntime = await import("./main.js");
 productSpeedKmh = productRuntime.getProductForwardSpeedKmh;
 productRestart = productRuntime.restartProductHost;
+let lookGivenFor = 0;
 productRuntime.setProductCompany({
   present: (trace, nowMs) => {
     tellOthers(company.drive({
@@ -302,6 +303,14 @@ productRuntime.setProductCompany({
     const aside = company.aside(spawn, performance.now());
     return aside === 0 ? spawn : spawnBeside(await loadProductWorld(), spawnTarget, spawn, aside) ?? spawn;
   },
+  returnedLook: () => {
+    // once for every scene that opens here: from then on his hand has the camera
+    const opened = company.openings();
+    if (opened === lookGivenFor) return null;
+    lookGivenFor = opened;
+    return company.look();
+  },
+  keepLook: (look) => tellOthers(company.remember(look)),
   shouldStepAside: (nowMs, moved) => !productDriveDirector.playing && company.shouldStepAside(nowMs, moved),
 });
 

@@ -194,6 +194,7 @@ export function createJaskiniaBridge(deps: JaskiniaBridgeDeps): JaskiniaBridge {
         ...(companyKey === null || deps.company === undefined ? {} : {
           auto: ((at) => (at === null ? null : { x: round(at.x), y: round(at.y), z: round(at.z) }))(deps.company.mine()),
           kamera: deps.company.isCamera() ? (deps.company.watched(clock())?.label ?? "") : null,
+          kat: deps.company.look(),
           obok: deps.company.around(clock()).slice(0, 12).map((car) => {
             const at = car.frame.parts[0]!.transform.position;
             return { kto: car.label, km_h: Math.round(car.speedKmh), x: round(at.x), y: round(at.y), z: round(at.z) };

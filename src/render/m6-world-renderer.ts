@@ -8,6 +8,7 @@ import { M6OwnerVehicleLayer, type M6VehicleTint } from "./m6-owner-vehicle-laye
 import {
   computeM6ChaseCameraPose,
   createDefaultM6ChaseCameraState,
+  DEFAULT_M6_CAMERA_INTERACTION_POLICY,
   DEFAULT_M6_CHASE_CAMERA,
   orbitM6ChaseCameraState,
   resolveM6ChaseCameraPanDelta,
@@ -372,6 +373,11 @@ export interface M6RendererCompany {
   /** This window is a camera: its own car is not on the ground. */
   readonly ownHidden: boolean;
 }
+export interface M6CameraLook {
+  readonly yaw: number;
+  readonly pitch: number;
+  readonly distance: number | null;
+}
 const ALONE: M6RendererCompany = { cars: [], follow: null, ownHidden: false };
 /** From the front and a little aside: a second camera that stood behind the car as well would show the same picture. */
 const SIDE_VIEW = { orbitYaw: 2.45, pitch: 0.2 } as const;
@@ -498,6 +504,28 @@ export class M6WorldRenderer {
     if (!company.ownHidden) this.#followed = null;
     else if (chassis !== undefined) this.#followed = chassis;
     if (turned) this.resetCamera();
+  }
+
+  /** How this window looks at the car, to be given back after a reload; distance null: the one that fits the window. */
+  cameraLook(): M6CameraLook {
+    const round = (value: number): number => Math.round(value * 1000) / 1000;
+    return {
+      yaw: round(this.#cameraState.orbitYaw),
+      pitch: round(this.#cameraState.pitch),
+      distance: this.#cameraUsesViewportDefaultDistance ? null : round(this.#cameraState.distance),
+    };
+  }
+
+  setCameraLook(look: M6CameraLook): void {
+    if (this.#disposed) return;
+    const policy = DEFAULT_M6_CAMERA_INTERACTION_POLICY;
+    this.#cameraUsesViewportDefaultDistance = look.distance === null;
+    this.#cameraState = {
+      ...this.#cameraState,
+      orbitYaw: look.yaw,
+      pitch: Math.max(policy.minPitch, Math.min(policy.maxPitch, look.pitch)),
+      distance: look.distance === null ? this.#responsiveCameraDistance() : Math.max(policy.minDistance, Math.min(policy.maxDistance, look.distance)),
+    };
   }
 
   /** Where a point of the world is on the canvas, in CSS pixels; null when it is behind the camera or nothing was drawn yet. */

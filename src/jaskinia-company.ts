@@ -244,6 +244,12 @@ export function blendFrames(a: VehicleVisualFrameV1, b: VehicleVisualFrameV1, k:
   };
 }
 
+export interface CameraLook {
+  readonly yaw: number;
+  readonly pitch: number;
+  readonly distance: number | null;
+}
+
 export interface NeighbourNow {
   readonly id: string;
   /** Who drives it, as the house says it, never as the message itself would like. */
@@ -275,6 +281,11 @@ export interface JaskiniaCompany {
   /** The next car, then his own again. */
   readonly watchNext: (nowMs: number) => JaskiniaCompanyMessage[];
   readonly watchOwn: () => JaskiniaCompanyMessage[];
+  /** How this window looked at its car last time, and what it should remember from now on; the host keeps it for this window. */
+  readonly look: () => CameraLook | null;
+  /** How many scenes have opened in this window so far. */
+  readonly openings: () => number;
+  readonly remember: (look: CameraLook) => JaskiniaCompanyMessage[];
   /** How far beside the start his car should stand so as not to stand inside another; 0 when the start is free. */
   readonly aside: (start: VehicleVisualVector3V1, nowMs: number) => number;
   /** True when his car, still standing where it started, stands inside one that was here before: then it starts again, aside. */
@@ -318,6 +329,8 @@ export function createJaskiniaCompany(wallClock: () => number = () => Date.now()
   let stepsLeft = 0;
   let steppedFrom = 0;
   let windowId: string | null = null;
+  let kept: CameraLook | null = null;
+  let opened = 0;
   // every window that has said anything on this scene, also one that only watches: with nobody there, the car says little
   const listeners = new Set<string>();
 
@@ -424,12 +437,13 @@ export function createJaskiniaCompany(wallClock: () => number = () => Date.now()
 
   const look = (): JaskiniaCompanyMessage[] => {
     sequence += 1;
-    return key === null ? [] : [{ type: "praca", co: "widok", id: `jv-widok-${String(sequence)}`, klucz: key, widok: { kamera: camera } }];
+    return key === null ? [] : [{ type: "praca", co: "widok", id: `jv-widok-${String(sequence)}`, klucz: key, widok: { kamera: camera, ...(kept === null ? {} : { kat: kept }) } }];
   };
 
   const watchOwn = (): JaskiniaCompanyMessage[] => {
     if (!camera) return [];
     camera = false;
+    kept = null; // the angle of the film is not the angle he drives by
     chosen = null;
     since = wallClock(); // coming down from the camera, he is the one who comes later
     stepsLeft = STEPS_ASIDE;
@@ -450,6 +464,10 @@ export function createJaskiniaCompany(wallClock: () => number = () => Date.now()
       lastSentAt = Number.NEGATIVE_INFINITY;
       lastBytes = null;
       camera = record(view)?.["kamera"] === true;
+      const angle = record(record(view)?.["kat"]);
+      const number = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
+      opened += 1;
+      kept = angle !== null && number(angle["yaw"]) && number(angle["pitch"]) ? { yaw: angle["yaw"], pitch: angle["pitch"], distance: number(angle["distance"]) ? angle["distance"] : null } : null;
       chosen = null;
       sequence += 1;
       // a window that only watches says that it is here: the car it looks at then speaks as often as a film needs
@@ -503,11 +521,19 @@ export function createJaskiniaCompany(wallClock: () => number = () => Date.now()
       const index = camera ? list.findIndex((one) => one.id === (chosen ?? list[0]?.id)) + 1 : 0;
       const next = list[index];
       if (next === undefined) return watchOwn();
+      if (!camera) kept = null;
       camera = true;
       chosen = next.id;
       return [...leaveGround(), ...look()];
     },
     watchOwn,
+    look: () => kept,
+    openings: () => opened,
+    remember(next) {
+      if (kept !== null && kept.yaw === next.yaw && kept.pitch === next.pitch && kept.distance === next.distance) return [];
+      kept = next;
+      return look();
+    },
     aside(start, nowMs) {
       const cars = around(nowMs).map((car) => car.frame.parts[0]!.transform.position);
       return START_SIDES_M.find((side) => cars.every((car) => !near(car, { ...start, z: start.z + side }))) ?? 0;

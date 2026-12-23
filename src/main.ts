@@ -15,6 +15,7 @@ import {
   subscribeJvProductSteeringSettings,
 } from "./product-steering-settings.js";
 import { M6ProductRenderer } from "./render/m6-product-renderer.js";
+import type { M6CameraLook } from "./render/m6-world-renderer.js";
 import {
   formatBrowserRuntimeReport,
   inspectCurrentBrowserRuntime,
@@ -490,7 +491,12 @@ export interface ProductCompany {
   /** Where to start so as not to stand inside another car. */
   readonly start: (spawn: Readonly<{ x: number; y: number; z: number }>) => Promise<Readonly<{ x: number; y: number; z: number }>>;
   readonly shouldStepAside: (nowMs: number, moved: boolean) => boolean;
+  /** The look this window had before a reload, once; and what to keep of the present one. */
+  readonly returnedLook: () => M6CameraLook | null;
+  readonly keepLook: (look: M6CameraLook) => void;
 }
+let lookSeen = "";
+let lookAt = 0;
 
 let company: ProductCompany | null = null;
 let lastTrace: M6TraceFrame | null = null;
@@ -547,6 +553,15 @@ function drawScene(trace: M6TraceFrame): ProductNeighbour | null {
         follow: watched?.frame ?? null,
         ownHidden: camera,
       });
+      const back = company?.returnedLook() ?? null;
+      if (back !== null) renderer.setCameraLook(back);
+      // kept half a second after his hand let go, not at every pixel of the drag
+      const look = JSON.stringify(renderer.cameraLook());
+      if (look !== lookSeen) [lookSeen, lookAt] = [look, now];
+      else if (lookAt !== 0 && now - lookAt > 500) {
+        lookAt = 0;
+        company?.keepLook(renderer.cameraLook());
+      }
       renderer.render(trace);
     } catch (error: unknown) {
       renderer.dispose();
