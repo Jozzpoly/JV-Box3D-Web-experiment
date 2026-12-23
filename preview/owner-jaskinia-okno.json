@@ -1,16 +1,16 @@
 {
   "schema": "JV_OWNER_JASKINIA_WINDOW_POINTER_V1",
   "experiment": "jaskinia-okno",
-  "sourceCommit": "5d73d8e08ace85e6299697682b978f404b3833b8",
-  "purpose": "JV is a window on a living work of the house: its settings (the native JV core sliders, Moc, Hamulec, the starting place) are one shared scene, jv-nastawy/1, with undo, a link, an invited friend and agents on the same values, and keys shared with a second car beside it. It still speaks the Jaskinia window contract (hello, state, signals, event, flag, play/played, record/recorded). On top of the 2026-10-10/11 polish campaign. Not accepted product; isolated under __experiments__/jaskinia-okno/.",
+  "sourceCommit": "d2aa35fd79866a7909fbf05fe3cb5362110a06d1",
+  "purpose": "JV is a window on a living work of the house: its settings (the native JV core sliders, Moc, Hamulec, the starting place) are one shared scene, jv-nastawy/1, with undo, a link, an invited friend and agents on the same values, and keys shared with a second car beside it. Windows on the same settings see one another's cars, and one of them can be a camera (V). It still speaks the Jaskinia window contract (hello, state, signals, event, flag, play/played, record/recorded). On top of the 2026-10-10/11 polish campaign. Not accepted product; isolated under __experiments__/jaskinia-okno/.",
   "history": [
+    "5d73d8e08ace85e6299697682b978f404b3833b8",
     "47e8e550d99fec34e28b63ddc5c70eb391e98060",
     "524350b67c6fe9c5a0ee930e9392b634c91e1d46",
     "1683c6c96fa9238ee1d265eeecfc477ead6ae144",
     "1d1b5925bae67460cea443f209900bccd1f21890",
     "3394e269f0b74e7ee9eebb3e83aff32d37af7533",
     "7a4ea8eacee5c298583c1ef5a1372649b1a59e58",
-    "0379ac43155775a41a2d58395ebb8fced195b728",
-    "3431bc6d05e0df50a510519f9b2e7cc85f4de2e0"
+    "0379ac43155775a41a2d58395ebb8fced195b728"
   ]
 }
