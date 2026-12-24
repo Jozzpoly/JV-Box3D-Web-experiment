@@ -261,3 +261,45 @@ test("DD10 the run says how far the chassis tilted: upright 0, on its side 90, o
   assert.equal(run.t_przechyl_max, 0.4);
   assert.equal(run.probki[1][5], 90, "control: the turn about the vertical shows in yaw, not in tilt");
 });
+
+test("DD-driven a drive of a hand is handed over when a new start is about to forget it, and what a program drove is not", () => {
+  const director = new DriveDirector(), heard = [];
+  director.onDriven((program, truncated) => heard.push([program, truncated]));
+  director.hostStarted();
+  assert.equal(heard.length, 0, "nothing was driven before the first start");
+  stepHost(director, 30);
+  stepHost(director, 60, () => FULL);
+  director.hostStarted();
+  assert.equal(heard.length, 1);
+  assert.deepEqual(heard[0][0].odcinki, [{ kroki: 30 }, { kroki: 60, gaz: 1 }]);
+  assert.equal(heard[0][1], false);
+  // a program goes: his last drive was given before it, the program itself is nobody's hand
+  stepHost(director, 12, () => FULL);
+  director.arm(parse([{ s: 0.5, gaz: 1 }]), () => {});
+  director.hostStarted();
+  assert.equal(heard.length, 2);
+  stepHost(director, 40);
+  director.hostStarted();
+  assert.equal(heard.length, 2, "a program is not his drive");
+  stepHost(director, 5, () => FULL);
+  director.hostStarted();
+  assert.equal(heard.length, 3, "and then his drives are heard again");
+  director.onDriven(null);
+  stepHost(director, 5, () => FULL);
+  director.hostStarted();
+  assert.equal(heard.length, 3);
+});
+
+test("DD-stop a hand that takes over a playing program drives on from there, and what came out is his drive", () => {
+  const director = new DriveDirector(), heard = [], ends = [], applied = [];
+  director.onDriven((program) => heard.push(program));
+  director.arm(parse([{ kroki: 100, gaz: 1 }]), (outcome) => ends.push(outcome));
+  director.hostStarted();
+  stepHost(director, 30, () => RELEASE, (c) => applied.push(c.longitudinal.throttle));
+  director.cancel("przerwane: prowadzi człowiek");
+  assert.deepEqual(ends, [{ ok: false, error: "przerwane: prowadzi człowiek" }]);
+  stepHost(director, 10, () => ({ steering: { mode: "RATE", value: 1 }, longitudinal: { throttle: 0.5, brake: 0 } }), (c) => applied.push(c.longitudinal.throttle));
+  assert.deepEqual([applied[29], applied[30], applied.length], [1, 0.5, 40]);
+  director.hostStarted();
+  assert.deepEqual(heard[0].odcinki, [{ kroki: 30, gaz: 1 }, { kroki: 10, gaz: 0.5, skret_tempo: 1 }]);
+});

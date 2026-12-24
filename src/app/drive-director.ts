@@ -112,6 +112,16 @@ export class DriveDirector {
   readonly #recorder = new InputRecorder();
   #armed: { readonly program: ParsedInputProgram; readonly done: Done } | null = null;
   #playing: Playing | null = null;
+  #played = false;
+  #driven: ((program: InputProgram, truncated: boolean) => void) | null = null;
+
+  /**
+   * Hears every drive of a hand that a new start is about to forget, so that whoever repeats drives (the Jaskinia host)
+   * still has the last one after R. What a program drove is not his drive and is not handed over.
+   */
+  onDriven(listener: ((program: InputProgram, truncated: boolean) => void) | null): void {
+    this.#driven = listener;
+  }
 
   get playing(): boolean {
     return this.#playing !== null;
@@ -127,8 +137,9 @@ export class DriveDirector {
     this.#armed = { program, done };
   }
 
-  /** Stops an armed or playing program and says why. */
+  /** Stops an armed or playing program and says why. The hand goes on from where the program left the vehicle. */
   cancel(reason: string): void {
+    this.#played = false;
     this.#end(reason);
   }
 
@@ -137,9 +148,14 @@ export class DriveDirector {
     if (this.#playing !== null) {
       this.#finish({ ok: false, error: "przerwane: pojazd postawiony od nowa" });
     }
+    if (this.#driven !== null && !this.#played) {
+      const drive = this.#recorder.toProgram("Mój przejazd");
+      if (drive !== null) this.#driven(drive, this.#recorder.truncated);
+    }
     this.#recorder.clear();
     const armed = this.#armed;
     this.#armed = null;
+    this.#played = armed !== null;
     if (armed === null) return;
     const first = armed.program.segments[0];
     this.#playing = {

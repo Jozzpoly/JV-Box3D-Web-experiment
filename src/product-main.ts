@@ -254,7 +254,9 @@ installJaskiniaWindow({
       if (productRestart !== null) void productRestart();
     },
     recording: (name) => productDriveDirector.recording(name),
+    stop: () => productDriveDirector.cancel("przerwane: prowadzi człowiek"),
   },
+  driven: (listener) => productDriveDirector.onDriven(listener),
   covered: (right) => {
     coveredRight = right;
     productCovered?.(right);

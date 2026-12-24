@@ -148,3 +148,13 @@ test("C11. a ghost is not drawn over his own car: it comes out as the two drive 
   const at0 = { x: 0, y: 0.6, z: 0 }, seen = [0, 0.4, 0.5, 1.5, 3, 50].map((x) => ghostOpacity({ ...at0, x }, at0));
   assert.deepEqual(seen.slice(0, 3), [0, 0, 0]); assert.ok(seen[3] > 0.1 && seen[3] < seen[4]); assert.deepEqual([seen[4], seen[5]], [0.45, 0.45]); assert.equal(ghostOpacity({ ...at0, y: 9 }, at0), 0.45, "one that flew up is apart too");
 });
+
+test("C12. the host names the colour of a compared car (barwa): a ghost, its line in a chart and its marks at the sliders are one colour; anything else is left to this window", () => {
+  const word = (from, x) => ({ jaskinia: 1, type: "praca-obecni", klucz: "k", kto: from.o, gdzie: { ...from, x } });
+  const colours = ["#6aa8ff", "#45D0A4", "red", "#fff", 7, undefined, "#6aa8ff;x"].map((barwa) => {
+    const c = createJaskiniaCompany(() => 1); c.open("k", null, "w2");
+    c.receive(word({ o: "w1", kto: "ja", imie: "Gra B", cien: true, ...(barwa === undefined ? {} : { barwa }) }, packPose({ ...pose({ timeMs: 5 }), since: 10 })), 5);
+    return c.around(5)[0].colour;
+  });
+  assert.deepEqual(colours, ["#6aa8ff", "#45D0A4", null, null, null, null, null]);
+});

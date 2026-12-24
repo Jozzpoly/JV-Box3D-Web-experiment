@@ -260,6 +260,8 @@ export interface NeighbourNow {
   readonly here: boolean;
   /** Driven by the same keys with other settings, to be compared: it stands on the same start and nobody makes room for it. */
   readonly ghost: boolean;
+  /** The colour the host gave it (barwa), the same as in its sliders and charts; null: this window picks one. */
+  readonly colour: string | null;
   readonly speedKmh: number;
   readonly frame: VehicleVisualFrameV1;
 }
@@ -307,6 +309,7 @@ interface Neighbour {
   here: boolean;
   /** a car with other settings under the same keys (cien): it is compared with this one, so both start from the very same place */
   ghost: boolean;
+  colour: string | null;
   poses: Heard[];
   /** when it last said anything, also that it stands */
   seenAt: number;
@@ -370,12 +373,13 @@ export function createJaskiniaCompany(wallClock: () => number = () => Date.now()
     let one = neighbours.get(id);
     if (one === undefined) {
       if (neighbours.size >= 24 && id.includes(":")) return; // a crowd of strangers must not push his own window out
-      one = { id, label: "", here: false, ghost: false, poses: [], seenAt: nowMs, gap: JASKINIA_POSE_EVERY_MS, shown: null };
+      one = { id, label: "", here: false, ghost: false, colour: null, poses: [], seenAt: nowMs, gap: JASKINIA_POSE_EVERY_MS, shown: null };
       neighbours.set(id, one);
     }
     one.label = label(from, id);
     one.here = !id.includes(":");
     one.ghost = from["cien"] === true;
+    one.colour = typeof from["barwa"] === "string" && /^#[0-9a-f]{6}$/i.test(from["barwa"]) ? from["barwa"] : null;
     one.seenAt = nowMs;
     const last = one.poses.at(-1);
     if (last !== undefined) {
@@ -427,6 +431,7 @@ export function createJaskiniaCompany(wallClock: () => number = () => Date.now()
       label: one.label,
       here: one.here,
       ghost: one.ghost,
+      colour: one.colour,
       speedKmh: mix(before.pose.speedKmh, after.pose.speedKmh, Math.max(0, Math.min(1, k))),
       frame: blendFrames(before.pose.frame, after.pose.frame, k),
     };

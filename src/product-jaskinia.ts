@@ -71,6 +71,8 @@ export interface JaskiniaProgramAccess {
   readonly play: (program: ParsedInputProgram, done: (outcome: ProgramOutcome) => void) => void;
   /** What was driven since the last start, as a program that replays it; null when nothing was. */
   readonly recording: (name: string) => { readonly program: InputProgram; readonly truncated: boolean } | null;
+  /** Ends the program that plays now and gives the vehicle back to the hand, where it is and as fast as it goes. */
+  readonly stop?: () => void;
 }
 
 export interface JaskiniaBridgeDeps {
@@ -86,6 +88,8 @@ export interface JaskiniaBridgeDeps {
   readonly program?: JaskiniaProgramAccess;
   /** Optional: the settings as a living work of the house (jaskinia-scene.ts). */
   readonly scene?: JaskiniaScene;
+  /** Optional: hears every drive that a new start is about to forget (drive-director.ts, onDriven). */
+  readonly driven?: (listener: (program: InputProgram, truncated: boolean) => void) => void;
   /** Optional: the host says how many pixels on the right of this window lie under its own panel. */
   readonly covered?: (right: number) => void;
   /** Optional: several windows are compared and set off together, so this car goes back to its start with the values it has now. */
@@ -119,6 +123,8 @@ export interface JaskiniaBridge {
   readonly tick: (nowMs: number) => JaskiniaOutgoing[];
   readonly flag: () => JaskiniaOutgoing[];
   readonly isActive: () => boolean;
+  /** The host repeats drives (umie: ["przejazd"]), so Shift+R is his. */
+  readonly repeats: () => boolean;
 }
 
 /** The value of one knob in a Jaskinia answer: undefined when the answer does not carry it. */
@@ -145,6 +151,7 @@ const requestId = (value: unknown): string | number | null =>
 /** Pure core: a message from the host in, messages for the host out. No DOM, so it is tested in Node. */
 export function createJaskiniaBridge(deps: JaskiniaBridgeDeps): JaskiniaBridge {
   let active = false;
+  let repeats = false;
   let readsSettings = false;
   let visible = true;
   let pendingRead: string | null = null;
@@ -330,8 +337,14 @@ export function createJaskiniaBridge(deps: JaskiniaBridgeDeps): JaskiniaBridge {
     return [{ type: "recorded", id, ok: true, program: recording.program, obciete: recording.truncated }];
   };
 
+  // a host that repeats drives (umie: ["przejazd"]) gets each one handed over when a new start ends it
+  deps.driven?.((program, truncated) => {
+    if (active && repeats) outbox.push({ type: "recorded", ok: true, program, obciete: truncated });
+  });
+
   return {
     isActive: () => active,
+    repeats: () => active && repeats,
     receive(message) {
       if (typeof message !== "object" || message === null) return [];
       const m = message as Record<string, unknown>;
@@ -341,6 +354,7 @@ export function createJaskiniaBridge(deps: JaskiniaBridgeDeps): JaskiniaBridge {
         active = true;
         const contracts: unknown[] = Array.isArray(m["umowy"]) ? (m["umowy"] as unknown[]) : [];
         const generation = m["v"];
+        repeats = Array.isArray(m["umie"]) && (m["umie"] as unknown[]).includes("przejazd");
         const keepsWorks = deps.scene !== undefined && Array.isArray(m["umie"]) && (m["umie"] as unknown[]).includes("praca");
         // one source of truth: where the settings are a scene, they are not read from the Place as well
         readsSettings = !keepsWorks && typeof generation === "number" && generation >= 2 && contracts.includes("okno/2");
@@ -358,7 +372,7 @@ export function createJaskiniaBridge(deps: JaskiniaBridgeDeps): JaskiniaBridge {
             wants: ["remark", "rzeczy"],
             // programy: schematy programu, które ten świat gra; gospodarz wysyła play tylko z takim schematem, a świat
             // sterowany kierowcą (JV) i świat autonomiczny mówią każdy swoje (świat mówi sam za siebie, 25 XI 2026)
-            ...(deps.program === undefined && deps.keys !== true ? {} : { umie: [...(deps.program === undefined ? [] : ["play", "record"]), ...(deps.keys === true ? ["wejscie"] : []), ...(deps.company === undefined ? [] : ["kamera"])] }),
+            ...(deps.program === undefined && deps.keys !== true ? {} : { umie: [...(deps.program === undefined ? [] : ["play", "record", ...(deps.program.stop === undefined ? [] : ["stop"])]), ...(deps.keys === true ? ["wejscie"] : []), ...(deps.company === undefined ? [] : ["kamera"])] }),
             ...(deps.program === undefined ? {} : { programy: [INPUT_PROGRAM_SCHEMA] }),
           },
           state(),
@@ -392,6 +406,10 @@ export function createJaskiniaBridge(deps: JaskiniaBridgeDeps): JaskiniaBridge {
       if (type === "state?") return [state()];
       if (type === "play") return play(requestId(m["id"]), m["program"]);
       if (type === "record") return record(requestId(m["id"]));
+      if (type === "stop") {
+        deps.program?.stop?.();
+        return [];
+      }
       if (type === "result" && pendingWhoAmI !== null && m["id"] === pendingWhoAmI) {
         pendingWhoAmI = null;
         const data = m["ok"] === true && typeof m["data"] === "object" && m["data"] !== null ? (m["data"] as Record<string, unknown>) : null;
@@ -509,6 +527,11 @@ export function installJaskiniaWindow(
       event.preventDefault();
       send(deps.scene.step(event.shiftKey ? "ponow" : "cofnij"));
     } else if (handsOver && !viewKey(event.code) && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      // Shift+R is the host's: the same drive again. The game's own R must not start the car anew first
+      if (event.code === "KeyR" && event.shiftKey && bridge.repeats()) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
       send([{ type: "wejscie", co: "keydown", key: event.key, code: event.code, shift: event.shiftKey, repeat: event.repeat }]);
     }
   };

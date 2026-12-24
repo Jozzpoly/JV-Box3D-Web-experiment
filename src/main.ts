@@ -496,6 +496,8 @@ export interface ProductNeighbour {
   readonly label: string;
   readonly here: boolean;
   readonly ghost?: boolean;
+  /** The colour this car has in the host's sliders and charts; without it the window picks one. */
+  readonly colour?: string | null;
   readonly speedKmh: number;
   readonly frame: VehicleVisualFrameV1;
 }
@@ -529,7 +531,11 @@ export function setProductCompany(next: ProductCompany): void {
 const CAR_TINTS: readonly (readonly [number, number, number])[] = [
   [1.35, 0.62, 0.5], [0.55, 0.85, 1.45], [0.65, 1.3, 0.6], [1.4, 1.1, 0.4], [1.05, 0.6, 1.4], [0.5, 1.25, 1.2],
 ];
-function carTint(id: string): readonly [number, number, number] {
+function carTint({ id, colour }: ProductNeighbour): readonly [number, number, number] {
+  if (typeof colour === "string") {
+    const part = (at: number): number => Math.max(0.3, (Number.parseInt(colour.slice(at, at + 2), 16) / 255) * 1.4);
+    return [part(1), part(3), part(5)];
+  }
   let sum = 0;
   for (const character of id) sum = (sum * 31 + character.charCodeAt(0)) >>> 0;
   return CAR_TINTS[sum % CAR_TINTS.length]!;
@@ -557,8 +563,8 @@ function showCompany(cars: readonly ProductNeighbour[], watched: ProductNeighbou
   named.forEach((car, index) => {
     const label = (carNames.children[index] ?? carNames.appendChild(document.createElement("span"))) as HTMLElement;
     if (label.textContent !== car.label) label.textContent = car.label;
-    const [red, green, blue] = carTint(car.id);
-    label.style.color = `rgb(${[red, green, blue].map((part) => String(Math.min(255, Math.round(part * 175)))).join(" ")})`;
+    const [red, green, blue] = carTint(car);
+    label.style.color = car.colour ?? `rgb(${[red, green, blue].map((part) => String(Math.min(255, Math.round(part * 175)))).join(" ")})`;
     const over = car.frame.parts[0]!.transform.position;
     const at = renderer?.project({ x: over.x, y: over.y + 1.25, z: over.z }) ?? null;
     label.hidden = at === null;
@@ -582,7 +588,7 @@ function drawScene(trace: M6TraceFrame): ProductNeighbour | null {
         cars: cars
           .map((car) => ({ car, opacity: car.ghost === true ? ghostSeen(car, trace) : 1 }))
           .filter(({ opacity }) => opacity > 0)
-          .map(({ car, opacity }) => (car.here && car.id === watched?.id ? { frame: car.frame } : { frame: car.frame, tint: carTint(car.id), opacity })),
+          .map(({ car, opacity }) => (car.here && car.id === watched?.id ? { frame: car.frame } : { frame: car.frame, tint: carTint(car), opacity })),
         follow: watched?.frame ?? null,
         ownHidden: camera,
       });
