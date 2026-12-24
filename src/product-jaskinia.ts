@@ -88,6 +88,8 @@ export interface JaskiniaBridgeDeps {
   readonly scene?: JaskiniaScene;
   /** Optional: the host says how many pixels on the right of this window lie under its own panel. */
   readonly covered?: (right: number) => void;
+  /** Optional: several windows are compared and set off together, so this car goes back to its start with the values it has now. */
+  readonly fromTheStart?: () => void;
   /** The page around this core can hand its keys over and press the keys of a bound window. */
   readonly keys?: boolean;
   /** Optional: the cars of the other windows on the same scene (jaskinia-company.ts). */
@@ -380,6 +382,10 @@ export function createJaskiniaBridge(deps: JaskiniaBridgeDeps): JaskiniaBridge {
       if (type === "zakryte") {
         const right = Number(m["prawo"]);
         deps.covered?.(Number.isFinite(right) ? Math.max(0, Math.min(4000, right)) : 0);
+        return [];
+      }
+      if (type === "od-startu") {
+        deps.fromTheStart?.();
         return [];
       }
       if (type === "changed") return readKnobs();

@@ -189,5 +189,11 @@ summary { padding: 12px 0; cursor: pointer; color: #c7d0dc; font-size: .74rem; f
 /* Where little is left beside it, the menu gives the picture back to the car: the panel holds the same settings. */
 .scene-panel[data-covered="most"] :is(.product-toolbar, .scene-header) { display: none; }
 .scene-panel[data-covered="most"] .scene-actions { top: 16px; bottom: auto; }
-/* A wheel and pedals are for fingers: a narrow window under a mouse keeps its keys and its whole picture. */
-@media (hover: hover) and (pointer: fine) { .scene-panel .mobile-controls { display: none; } }
+/* A wheel and pedals are for fingers: a narrow window under a mouse keeps its keys and its whole picture. A low one is low:
+   with four of them on a screen the car used to stand under the lower edge. */
+@media (hover: hover) and (pointer: fine) { .scene-panel .mobile-controls { display: none; } .scene-panel { min-height: 0; } }
+/* Cars that are compared, two or four windows under one hand: the picture is for driving, the settings stand in the host's sliders. */
+.scene-panel[data-compared] :is(.product-toolbar, .scene-header, .scene-help) { display: none; }
+.scene-panel[data-compared] .scene-actions { top: 12px; bottom: auto; right: calc(12px + var(--covered-right, 0px)); }
+.scene-panel[data-compared] .scene-readouts { left: 12px; bottom: 12px; gap: 5px; }
+.scene-panel[data-compared] .scene-readouts div { min-width: 0; padding: 5px 9px; }

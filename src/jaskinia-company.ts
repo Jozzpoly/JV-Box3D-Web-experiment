@@ -258,6 +258,8 @@ export interface NeighbourNow {
   readonly label: string;
   /** Another window on this very screen, not another person or device. */
   readonly here: boolean;
+  /** Driven by the same keys with other settings, to be compared: it stands on the same start and nobody makes room for it. */
+  readonly ghost: boolean;
   readonly speedKmh: number;
   readonly frame: VehicleVisualFrameV1;
 }
@@ -303,6 +305,8 @@ interface Neighbour {
   readonly id: string;
   label: string;
   here: boolean;
+  /** a car with other settings under the same keys (cien): it is compared with this one, so both start from the very same place */
+  ghost: boolean;
   poses: Heard[];
   /** when it last said anything, also that it stands */
   seenAt: number;
@@ -314,6 +318,15 @@ interface Neighbour {
 
 const record = (value: unknown): Record<string, unknown> | null =>
   typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+
+/**
+ * How much of a compared car is drawn over his own: nothing while they stand in the same place, so at the start his car is
+ * clean, and more and more of it as the two drive apart. That is also the moment when there is something to compare.
+ */
+export function ghostOpacity(ghost: VehicleVisualVector3V1, own: VehicleVisualVector3V1): number {
+  const apart = Math.hypot(ghost.x - own.x, ghost.y - own.y, ghost.z - own.z);
+  return 0.45 * Math.max(0, Math.min(1, (apart - 0.5) / 2.5));
+}
 
 export function createJaskiniaCompany(wallClock: () => number = () => Date.now()): JaskiniaCompany {
   const neighbours = new Map<string, Neighbour>();
@@ -339,6 +352,7 @@ export function createJaskiniaCompany(wallClock: () => number = () => Date.now()
 
   const label = (from: Record<string, unknown>, id: string): string => {
     const said = typeof from["imie"] === "string" && from["imie"] !== "" ? from["imie"] : typeof from["kto"] === "string" ? from["kto"] : "";
+    if (!id.includes(":") && said !== "" && said !== "ja") return said.slice(0, 24); // a window that is compared goes by its own name
     if (said === "ja" || !id.includes(":")) return "auto z okna obok";
     const name = said.replace(/^agent-/, "").slice(0, 24);
     return name === "" ? "gość" : name.charAt(0).toUpperCase() + name.slice(1);
@@ -356,11 +370,12 @@ export function createJaskiniaCompany(wallClock: () => number = () => Date.now()
     let one = neighbours.get(id);
     if (one === undefined) {
       if (neighbours.size >= 24 && id.includes(":")) return; // a crowd of strangers must not push his own window out
-      one = { id, label: "", here: false, poses: [], seenAt: nowMs, gap: JASKINIA_POSE_EVERY_MS, shown: null };
+      one = { id, label: "", here: false, ghost: false, poses: [], seenAt: nowMs, gap: JASKINIA_POSE_EVERY_MS, shown: null };
       neighbours.set(id, one);
     }
     one.label = label(from, id);
     one.here = !id.includes(":");
+    one.ghost = from["cien"] === true;
     one.seenAt = nowMs;
     const last = one.poses.at(-1);
     if (last !== undefined) {
@@ -411,6 +426,7 @@ export function createJaskiniaCompany(wallClock: () => number = () => Date.now()
       id: one.id,
       label: one.label,
       here: one.here,
+      ghost: one.ghost,
       speedKmh: mix(before.pose.speedKmh, after.pose.speedKmh, Math.max(0, Math.min(1, k))),
       frame: blendFrames(before.pose.frame, after.pose.frame, k),
     };
@@ -541,7 +557,7 @@ export function createJaskiniaCompany(wallClock: () => number = () => Date.now()
       return look();
     },
     aside(start, nowMs) {
-      const cars = around(nowMs).map((car) => car.frame.parts[0]!.transform.position);
+      const cars = around(nowMs).filter((car) => !car.ghost).map((car) => car.frame.parts[0]!.transform.position);
       return START_SIDES_M.find((side) => cars.every((car) => !near(car, { ...start, z: start.z + side }))) ?? 0;
     },
     shouldStepAside(nowMs, moved) {
@@ -552,6 +568,7 @@ export function createJaskiniaCompany(wallClock: () => number = () => Date.now()
         return false;
       }
       for (const one of neighbours.values()) {
+        if (one.ghost) continue;
         const there = one.poses.at(-1)?.pose;
         const at = there?.frame.parts[0]?.transform.position;
         if (there === undefined || at === undefined || there.place !== place || !near(at, own)) continue;

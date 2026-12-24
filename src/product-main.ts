@@ -259,6 +259,10 @@ installJaskiniaWindow({
     coveredRight = right;
     productCovered?.(right);
   },
+  // a camera has no car of its own to put back, and before the runtime has loaded the car starts anyway
+  fromTheStart: () => {
+    if (!company.isCamera() && productRestart !== null) void productRestart();
+  },
   scene: createJaskiniaScene("Nastawy auta"),
   company,
 }, window, {

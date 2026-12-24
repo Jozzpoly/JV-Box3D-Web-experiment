@@ -2,7 +2,7 @@
 // the smallest honest one: it passes on what a window says under the name the house gives it. Every test has its control.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { blendFrames, createJaskiniaCompany, JASKINIA_NEIGHBOUR_LOST_MS, packPose, unpackPose } from "../.test-dist/jaskinia-company.js";
+import { blendFrames, createJaskiniaCompany, ghostOpacity, JASKINIA_NEIGHBOUR_LOST_MS, packPose, unpackPose } from "../.test-dist/jaskinia-company.js";
 import { assertM6VisualFrameCoverage, M6_VISUAL_PART_IDS, M6_VISUAL_SEGMENT_IDS } from "../.test-dist/vehicle/m6/m6-visual-contract.js";
 
 let seed = 7;
@@ -131,4 +131,20 @@ test("C9. nobody starts inside another car: who comes later makes room, who stoo
   for (const od of [undefined, 1, 0]) { stays.receive({ type: "praca-obecni", klucz: "p-1", kto: "k9:z", gdzie: { o: "k9:z", kto: null, imie: null, x: { ...packPose(pose({ timeMs: 9e6 })), ...(od === undefined ? {} : { od }) } } }, s.now); assert.equal(stays.shouldStepAside(s.now, false), false, "nobody moves a car that stands"); }
   for (let i = 0; i < 40; i += 1) stays.receive({ type: "praca-obecni", klucz: "p-1", kto: `x${i}:w`, gdzie: { o: `x${i}:w`, kto: null, imie: null, x: packPose(pose({ x: 50 + i, timeMs: 5 })) } }, s.now); stays.receive({ type: "praca-obecni", klucz: "p-1", kto: "w2", gdzie: { o: "w2", ...JA, x: packPose(pose({ x: 9, timeMs: 5 })) } }, s.now); const crowd = stays.around(s.now); assert.ok(crowd.length <= 25 && crowd[0].here, "a crowd of strangers does not push out the window beside");
   const cam = ground({ y1: JA, y2: JA }); cam.open("y1"); const film = cam.open("y2", { kamera: true }); for (let i = 1; i < 20; i += 1) { cam.drive("y1", pose({ timeMs: i * 16 })); cam.drive("y2", pose({ timeMs: 16 })); cam.tick(); } assert.equal(film.shouldStepAside(cam.now, false), false, "a camera has nothing to move"); film.watchOwn(); cam.drive("y2", pose({ timeMs: 16 })); assert.equal(film.shouldStepAside(cam.now, false), true, "coming down from the camera he is the later one");
+});
+
+test("C10. a car that is compared (the same keys, other settings) starts from the very same place, goes by the name of its window, and nobody makes room for it", () => {
+  const word = (from, x) => ({ jaskinia: 1, type: "praca-obecni", klucz: "k", kto: from.o, gdzie: { ...from, x } });
+  for (const cien of [true, false]) {
+    const c = createJaskiniaCompany(() => 5000); c.open("k", null, "w2"); c.drive({ ...pose(), since: 5000 }, 1000);
+    c.receive(word({ o: "w1", kto: "ja", imie: "Gra B", ...(cien ? { cien: true } : {}) }, packPose({ ...pose({ timeMs: 5 }), since: 10 })), 1000);
+    const [car] = c.around(1000); assert.deepEqual([car.label, car.here, car.ghost], ["Gra B", true, cien]);
+    assert.equal(c.shouldStepAside(1010, false), !cien, "one that is not compared makes room, as before"); assert.equal(c.aside({ x: 0, y: 0, z: 0 }, 1010) === 0, cien);
+  }
+  const c = createJaskiniaCompany(() => 1); c.open("k", null, "w2"); c.receive(word({ o: "abc:w1", kto: "gość", imie: "Ola" }, { ...packPose(pose()), cien: true }), 5); assert.equal(c.around(5)[0].ghost, false, "a stranger's own word does not make it one");
+});
+
+test("C11. a ghost is not drawn over his own car: it comes out as the two drive apart, and never covers what is behind it", () => {
+  const at0 = { x: 0, y: 0.6, z: 0 }, seen = [0, 0.4, 0.5, 1.5, 3, 50].map((x) => ghostOpacity({ ...at0, x }, at0));
+  assert.deepEqual(seen.slice(0, 3), [0, 0, 0]); assert.ok(seen[3] > 0.1 && seen[3] < seen[4]); assert.deepEqual([seen[4], seen[5]], [0.45, 0.45]); assert.equal(ghostOpacity({ ...at0, y: 9 }, at0), 0.45, "one that flew up is apart too");
 });

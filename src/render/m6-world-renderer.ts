@@ -369,7 +369,7 @@ function add(a: Vec3, b: Vec3): Vec3 {
 
 /** The cars of other windows on this ground, and whether the camera is on one of them (jaskinia-company.ts). */
 export interface M6RendererCompany {
-  readonly cars: readonly Readonly<{ frame: VehicleVisualFrameV1; tint?: M6VehicleTint }>[];
+  readonly cars: readonly Readonly<{ frame: VehicleVisualFrameV1; tint?: M6VehicleTint; opacity?: number }>[];
   /** The camera looks at this car; null while it waits for one, and then it holds its last view. */
   readonly follow: VehicleVisualFrameV1 | null;
   /** This window is a camera: its own car is not on the ground. */
@@ -622,7 +622,7 @@ export class M6WorldRenderer {
       trace.visualFrame,
       viewProjection,
     );
-    for (const car of company.cars) this.#ownerVehicle.render(car.frame, viewProjection, car.tint);
+    for (const car of company.cars) this.#ownerVehicle.render(car.frame, viewProjection, car.tint, car.opacity);
     gl.useProgram(this.#program);
 
     if (!ownerVehicleDrawn) {

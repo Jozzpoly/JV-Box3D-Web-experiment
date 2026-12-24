@@ -21,6 +21,7 @@ import {
   inspectCurrentBrowserRuntime,
 } from "./runtime/browser-runtime-report.js";
 import type { VehicleVisualFrameV1 } from "./runtime/vehicle-visual-frame.js";
+import { ghostOpacity } from "./jaskinia-company.js";
 import {
   assertLegacyM6SceneSupport,
   loadScenePackageV1,
@@ -494,6 +495,7 @@ export interface ProductNeighbour {
   readonly id: string;
   readonly label: string;
   readonly here: boolean;
+  readonly ghost?: boolean;
   readonly speedKmh: number;
   readonly frame: VehicleVisualFrameV1;
 }
@@ -549,7 +551,8 @@ function showCompany(cars: readonly ProductNeighbour[], watched: ProductNeighbou
   companyButton.classList.toggle("is-active", camera);
   carNames.parentElement?.toggleAttribute("data-camera-only", camera);
   carNames.parentElement?.toggleAttribute("data-company-here", !companyButton.hidden);
-  const named = cars.filter((car) => car.id !== watched?.id);
+  carNames.parentElement?.toggleAttribute("data-compared", !camera && cars.some((car) => car.ghost === true));
+  const named = cars.filter((car) => car.id !== watched?.id && (car.ghost !== true || lastTrace === null || ghostSeen(car, lastTrace) > 0.12));
   while (carNames.children.length > named.length) carNames.lastElementChild?.remove();
   named.forEach((car, index) => {
     const label = (carNames.children[index] ?? carNames.appendChild(document.createElement("span"))) as HTMLElement;
@@ -563,6 +566,8 @@ function showCompany(cars: readonly ProductNeighbour[], watched: ProductNeighbou
   });
 }
 
+const ghostSeen = (car: ProductNeighbour, trace: M6TraceFrame): number => ghostOpacity(car.frame.parts[0]!.transform.position, trace.visualFrame.parts[0]!.transform.position);
+
 function drawScene(trace: M6TraceFrame): ProductNeighbour | null {
   const now = performance.now();
   company?.present(trace, now);
@@ -573,7 +578,11 @@ function drawScene(trace: M6TraceFrame): ProductNeighbour | null {
     try {
       renderer.setCompany({
         // the car he films from the window beside is his own: it keeps its own colours
-        cars: cars.map((car) => (car.here && car.id === watched?.id ? { frame: car.frame } : { frame: car.frame, tint: carTint(car.id) })),
+        // one that is compared with his own is a ghost over it
+        cars: cars
+          .map((car) => ({ car, opacity: car.ghost === true ? ghostSeen(car, trace) : 1 }))
+          .filter(({ opacity }) => opacity > 0)
+          .map(({ car, opacity }) => (car.here && car.id === watched?.id ? { frame: car.frame } : { frame: car.frame, tint: carTint(car.id), opacity })),
         follow: watched?.frame ?? null,
         ownHidden: camera,
       });

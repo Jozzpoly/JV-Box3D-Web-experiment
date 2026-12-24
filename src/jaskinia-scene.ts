@@ -127,7 +127,7 @@ export function createJaskiniaScene(name: string): JaskiniaScene {
     if (!hosted || values.length === 0 || key !== null || [...pending.values()].includes("open")) return [];
     // its own name, so that two sets of settings can be told apart and he can call one „Drift”
     let start: unknown = { nazwa: name };
-    const about: Record<string, unknown> = { nazwa: { nazwa: "Nazwa zestawu" } };
+    const about: Record<string, unknown> = { nazwa: { nazwa: "Nazwa" } };
     for (const [group, label] of Object.entries(groups)) about[group] = { nazwa: label };
     for (const value of values) {
       // the order of the values is the order he sees: a group stands where its first value does

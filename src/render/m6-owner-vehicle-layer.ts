@@ -235,11 +235,16 @@ export class M6OwnerVehicleLayer {
     }
   }
 
-  /** Draws the car once more for every call: the same model, another pose. A tint tells the cars of other people apart. */
+  /**
+   * Draws the car once more for every call: the same model, another pose. A tint tells the cars of other people apart.
+   * Below 1, opacity makes a ghost of it: drawn after his own car, it lets that one through, and where both stand in the
+   * very same place it is not seen at all.
+   */
   render(
     frame: VehicleVisualFrameV1,
     viewProjection: VehicleVisualMatrixV1,
     tint: M6VehicleTint = NO_TINT,
+    opacity = 1,
   ): boolean {
     const resource = this.#resource;
     const locations = this.#locations;
@@ -248,11 +253,18 @@ export class M6OwnerVehicleLayer {
     }
     const commands = buildM6OwnerRealDrawPlanV1(resource, frame);
     this.#gl.useProgram(locations.program);
+    const ghost = opacity < 1;
+    if (ghost) {
+      this.#gl.enable(this.#gl.BLEND);
+      // the picture itself stays opaque: only the colour is mixed, never what shows through the canvas
+      this.#gl.blendFuncSeparate(this.#gl.SRC_ALPHA, this.#gl.ONE_MINUS_SRC_ALPHA, this.#gl.ONE, this.#gl.ONE_MINUS_SRC_ALPHA);
+    }
     try {
       for (const command of commands) {
-        this.#drawCommand(resource, locations, command, viewProjection, tint);
+        this.#drawCommand(resource, locations, command, viewProjection, tint, opacity);
       }
     } finally {
+      if (ghost) this.#gl.disable(this.#gl.BLEND);
       this.#gl.disable(this.#gl.CULL_FACE);
       this.#gl.bindTexture(this.#gl.TEXTURE_2D, null);
       this.#gl.disableVertexAttribArray(locations.uv);
@@ -282,6 +294,7 @@ export class M6OwnerVehicleLayer {
     command: RigidMeshDrawCommandV1,
     viewProjection: VehicleVisualMatrixV1,
     tint: M6VehicleTint,
+    opacity: number,
   ): void {
     const cpuMesh = resource.runtime.cpuAsset.meshes[command.meshIndex];
     const gpuMesh = resource.gpuAsset.meshes[command.meshIndex];
@@ -310,7 +323,7 @@ export class M6OwnerVehicleLayer {
         factor[0] * tint[0],
         factor[1] * tint[1],
         factor[2] * tint[2],
-        factor[3],
+        factor[3] * opacity,
       );
       this.#gl.uniform1f(
         locations.alphaCutoff,

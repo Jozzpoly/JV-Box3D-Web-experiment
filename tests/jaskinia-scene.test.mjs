@@ -84,6 +84,12 @@ test("the host says how much of the picture lies under its panel; nonsense count
   bridge.receive({ jaskinia: 1, type: "hi", v: 1 }); for (const prawo of [300, 0, -5, "x", 1e9]) assert.deepEqual(bridge.receive({ jaskinia: 1, type: "zakryte", prawo }), []); assert.deepEqual(seen, [300, 0, 0, 0, 4000]);
 });
 
+test("compared cars set off together: the host asks for the start, once for each asking, and a car without that hand lets it pass", () => {
+  const deps = { name: "JV Web", version: "x", location: () => "Plac", speedKmh: () => 0, fps: () => 60, vehicle: { get: () => ({ power: 1, brake: 1 }), setPower: (v) => v, setBrake: (v) => v }, knobs: { names: [], label: (n) => n, current: () => undefined, set: () => ({ applied: null, clamped: false, reason: null }) }, format: String };
+  let starts = 0; const bridge = createJaskiniaBridge({ ...deps, fromTheStart: () => { starts += 1; } }); bridge.receive({ jaskinia: 1, type: "hi", v: 1 }); assert.deepEqual([bridge.receive({ jaskinia: 1, type: "od-startu" }), bridge.receive({ jaskinia: 1, type: "od-startu" }), starts], [[], [], 2]);
+  const bare = createJaskiniaBridge(deps); bare.receive({ jaskinia: 1, type: "hi", v: 1 }); assert.deepEqual(bare.receive({ jaskinia: 1, type: "od-startu" }), []);
+});
+
 test("a click at the very moment somebody else moves something is not lost, nor is the other's change", () => {
   const h = house({ later: true }); h.start(); h.flush(); h.click("moc", 2); // on its way
   h.other(["opony", "tarcie"], 0.3); h.click("moc", 1.25); h.click("grawitacja", 3); h.flush();
